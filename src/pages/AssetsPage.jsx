@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   Info,
   RefreshCw,
+  Search,
   Trash2,
   Upload,
   Video
@@ -47,7 +48,7 @@ export default function AssetsPage() {
     notify
   } = useStudio()
 
-  const [tab, setTab] = useState('images') // images | videos
+  const [tab, setTab] = useState('images') // images | videos | stock
   const [repos, setRepos] = useState([])
   const [projectKey, setProjectKey] = useState(selectedRepo || 'global')
   const [uploadRole, setUploadRole] = useState('general')
@@ -60,6 +61,12 @@ export default function AssetsPage() {
   const [syncingId, setSyncingId] = useState(null)
   const fileInputRef = useRef(null)
   const replaceTargetRef = useRef(null)
+
+  // Stock image search state
+  const [stockQuery, setStockQuery] = useState('')
+  const [stockResults, setStockResults] = useState([])
+  const [stockLoading, setStockLoading] = useState(false)
+  const [stockError, setStockError] = useState('')
 
   // Video form state
   const [videoUrl, setVideoUrl] = useState('')
@@ -76,7 +83,28 @@ export default function AssetsPage() {
         setRepos(list.map(r => r.full_name || r.name).filter(Boolean))
       })
       .catch(() => {})
-    return () => controller.abort()
+    async function handleStockSearch(e) {
+    e.preventDefault()
+    const q = stockQuery.trim()
+    if (!q || stockLoading) return
+    setStockLoading(true)
+    setStockError('')
+    try {
+      const data = await api.searchStockImages(q, 9)
+      const list = Array.isArray(data?.images) ? data.images : []
+      setStockResults(list)
+      if (list.length === 0) {
+        setStockError(`No real photos returned for "${q}". Try broader keywords.`)
+      }
+    } catch (err) {
+      setStockError(err.message || 'Stock image search failed.')
+      setStockResults([])
+    } finally {
+      setStockLoading(false)
+    }
+  }
+
+  return () => controller.abort()
   }, [])
 
   useEffect(() => {
@@ -123,7 +151,28 @@ export default function AssetsPage() {
       .finally(() => {
         if (!controller.signal.aborted) setRemoteAssetsLoading(false)
       })
-    return () => controller.abort()
+    async function handleStockSearch(e) {
+    e.preventDefault()
+    const q = stockQuery.trim()
+    if (!q || stockLoading) return
+    setStockLoading(true)
+    setStockError('')
+    try {
+      const data = await api.searchStockImages(q, 9)
+      const list = Array.isArray(data?.images) ? data.images : []
+      setStockResults(list)
+      if (list.length === 0) {
+        setStockError(`No real photos returned for "${q}". Try broader keywords.`)
+      }
+    } catch (err) {
+      setStockError(err.message || 'Stock image search failed.')
+      setStockResults([])
+    } finally {
+      setStockLoading(false)
+    }
+  }
+
+  return () => controller.abort()
   }, [projectKey, upsertStagedAsset])
 
   const projectAssets = stagedAssets.filter(a => a.projectKey === projectKey)
@@ -163,10 +212,14 @@ export default function AssetsPage() {
           }
           svgText = sanitized.content
           warnings = sanitized.warnings
-          const blob = new Blob([svgText], { type: 'image/svg+xml' })
-          sizeBytes = blob.size
+          const utf8Bytes = new TextEncoder().encode(svgText)
+          let binary = ''
+          for (let i = 0; i < utf8Bytes.length; i++) {
+            binary += String.fromCharCode(utf8Bytes[i])
+          }
+          sizeBytes = utf8Bytes.length
           dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`
-          base64 = btoa(unescape(encodeURIComponent(svgText)))
+          base64 = btoa(binary)
         } else {
           dataUrl = await readFileAsDataUrl(file)
           const comma = dataUrl.indexOf(',')
@@ -312,6 +365,27 @@ export default function AssetsPage() {
     notify(`Added ${entry.provider} video (${entry.usage}).`, 'success')
   }
 
+  async function handleStockSearch(e) {
+    e.preventDefault()
+    const q = stockQuery.trim()
+    if (!q || stockLoading) return
+    setStockLoading(true)
+    setStockError('')
+    try {
+      const data = await api.searchStockImages(q, 9)
+      const list = Array.isArray(data?.images) ? data.images : []
+      setStockResults(list)
+      if (list.length === 0) {
+        setStockError(`No real photos returned for "${q}". Try broader keywords.`)
+      }
+    } catch (err) {
+      setStockError(err.message || 'Stock image search failed.')
+      setStockResults([])
+    } finally {
+      setStockLoading(false)
+    }
+  }
+
   return (
     <div className="page">
       <div className="page-header">
@@ -363,6 +437,16 @@ export default function AssetsPage() {
           <Video size={16} strokeWidth={1.5} />
           <span>Videos ({projectVideos.length})</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'stock'}
+          className={`tab-btn ${tab === 'stock' ? 'is-active' : ''}`}
+          onClick={() => setTab('stock')}
+        >
+          <Search size={16} strokeWidth={1.5} />
+          <span>Stock Photos</span>
+        </button>
       </div>
 
       {workerMissing && (
@@ -371,7 +455,7 @@ export default function AssetsPage() {
           <div className="alert-body">
             <strong>Cloudflare Worker /assets endpoint not deployed yet</strong>
             <p>
-              Assets are validated, sanitized, and staged here so you can attach their exact paths to Create Website and Edit Existing Project prompts. To commit binary files directly to GitHub <code>public/assets/</code>, add the <code>/assets</code> route to your Worker.
+              Assets are validated, sanitized, and staged here so you can attach their exact paths to AI Builder and Manual Edit prompts. To commit binary files directly to GitHub <code>public/assets/</code>, add the <code>/assets</code> route to your Worker.
             </p>
             {showWorkerSpec && (
               <pre className="json-pre mt-12"><code>{WORKER_ASSETS_SPEC}</code></pre>
@@ -401,6 +485,8 @@ export default function AssetsPage() {
           >
             <input
               ref={fileInputRef}
+              id="asset-file-input"
+              name="assetFiles"
               type="file"
               accept=".png,.jpg,.jpeg,.webp,.gif,.ico,.svg,image/*"
               multiple
@@ -419,6 +505,8 @@ export default function AssetsPage() {
 
               <div className="dropzone-controls">
                 <select
+                  id="asset-role-select"
+                  name="assetRole"
                   className="select select-sm"
                   aria-label="Asset role"
                   value={uploadRole}
@@ -462,7 +550,7 @@ export default function AssetsPage() {
             <EmptyState
               icon={ImageIcon}
               title="No assets for this project"
-              description="Upload a logo, hero photo, or SVG icon above to reuse it in Create Website and Edit Existing Project."
+              description="Upload a logo, hero photo, or SVG icon above to reuse it in AI Builder and Manual Edit."
             />
           ) : (
             <div className="asset-grid">
@@ -557,7 +645,7 @@ export default function AssetsPage() {
             </div>
           )}
         </>
-      ) : (
+      ) : tab === 'videos' ? (
         <>
           <div className="alert is-info">
             <Info size={16} strokeWidth={1.5} />
@@ -702,6 +790,93 @@ export default function AssetsPage() {
                   </div>
                 </article>
               ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <form className="panel" onSubmit={handleStockSearch}>
+            <div className="panel-header">
+              <h2 className="panel-title">Search real stock photography</h2>
+              <span className="meta-chip is-mono">Openverse · Wikimedia fallback</span>
+            </div>
+            <div className="form-inline">
+              <div className="field flex-1">
+                <label htmlFor="stock-search-input" className="sr-only">Search stock photos</label>
+                <input
+                  id="stock-search-input"
+                  name="stockQuery"
+                  type="search"
+                  className="input"
+                  value={stockQuery}
+                  onChange={e => setStockQuery(e.target.value)}
+                  placeholder="Try: modern restaurant interior, minimalist workspace, architecture..."
+                />
+              </div>
+              <button
+                type="submit"
+                className="btn-primary btn-sm"
+                disabled={!stockQuery.trim() || stockLoading}
+              >
+                <Search size={16} strokeWidth={1.5} />
+                <span>{stockLoading ? 'Searching…' : 'Search'}</span>
+              </button>
+            </div>
+          </form>
+
+          {stockError && (
+            <div className="alert is-warning" role="status">
+              <AlertCircle size={16} strokeWidth={1.5} />
+              <span>{stockError}</span>
+            </div>
+          )}
+
+          {stockResults.length === 0 && !stockLoading ? (
+            <EmptyState
+              icon={Search}
+              title="Find real HTTPS photographs"
+              description="Search above to preview real photos via Openverse and copy ready-to-use image URLs or HTML tags into your AI prompts."
+            />
+          ) : (
+            <div className="asset-grid">
+              {stockResults.map(img => {
+                const escAlt = String(img.title || 'Photo').replace(/"/g, '&quot;')
+                const imgTag = `<img src="${img.url}" alt="${escAlt}" loading="lazy" />`
+                return (
+                  <article className="panel asset-card" key={img.id || img.url}>
+                    <div className="asset-preview">
+                      <img src={img.url} alt={img.title || 'Stock photo'} loading="lazy" />
+                    </div>
+                    <div className="asset-body">
+                      <div className="asset-head">
+                        <span className="asset-name" title={img.title}>{img.title}</span>
+                        <StatusBadge tone="muted" label={img.source || 'Openverse'} mono />
+                      </div>
+                      <div className="asset-meta is-mono">
+                        <span>{img.width}×{img.height}</span>
+                      </div>
+                      <div className="asset-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => handleCopy(img.url, `url:${img.id}`)}
+                        >
+                          {copiedId === `url:${img.id}` ? <Check size={16} strokeWidth={1.5} /> : <Copy size={16} strokeWidth={1.5} />}
+                          <span>{copiedId === `url:${img.id}` ? 'Copied' : 'Copy URL'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => handleCopy(imgTag, `tag:${img.id}`)}
+                        >
+                          {copiedId === `tag:${img.id}` ? <Check size={16} strokeWidth={1.5} /> : <Copy size={16} strokeWidth={1.5} />}
+                          <span>{copiedId === `tag:${img.id}` ? 'Copied' : 'Copy tag'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
             </div>
           )}
         </>

@@ -143,11 +143,21 @@ export function StudioProvider({ children }) {
   }, [effectiveActiveProjectId])
 
   const createAgentProject = useCallback((overrides = {}) => {
+    const hasOverrides = Object.keys(overrides).length > 0
+    if (!hasOverrides) {
+      const existingEmpty = agentProjects.find(
+        p => !p.repo && (p.messages || []).length === 0 && p.name === 'Untitled project'
+      )
+      if (existingEmpty) {
+        setActiveAgentProjectId(existingEmpty.id)
+        return existingEmpty
+      }
+    }
     const fresh = createEmptyAgentProject(overrides)
     setAgentProjects(prev => [fresh, ...prev].slice(0, 30))
     setActiveAgentProjectId(fresh.id)
     return fresh
-  }, [])
+  }, [agentProjects])
 
   const updateAgentProject = useCallback((projectId, updater) => {
     setAgentProjects(prev =>

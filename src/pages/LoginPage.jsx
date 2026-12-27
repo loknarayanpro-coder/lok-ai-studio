@@ -102,6 +102,14 @@ export default function LoginPage() {
           </div>
         ) : (
           <form className="auth-form" onSubmit={handleSubmit}>
+            <input
+              type="text"
+              name="username"
+              autoComplete="username"
+              value="lok-studio-admin"
+              readOnly
+              hidden
+            />
             <div className="field">
               <label htmlFor="studio-password" className="field-label">
                 Studio password

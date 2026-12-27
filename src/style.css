@@ -4540,3 +4540,22 @@ code {
     flex-shrink: 0;
   }
 }
+
+/* Clean wrapping for long hostnames/URLs on mobile Settings cards */
+.kv-row .kv-value {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: right;
+}
+
+@media (max-width: 520px) {
+  .kv-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .kv-row .kv-value {
+    text-align: left;
+    font-size: 12px;
+  }
+}

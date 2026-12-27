@@ -142,6 +142,17 @@ export default function PreviewPage() {
   const activeViewport = VIEWPORTS.find(v => v.id === viewport) || VIEWPORTS[0]
   const failCount = qaResult?.checks?.filter(c => c.status === 'fail').length || 0
   const warnCount = qaResult?.checks?.filter(c => c.status === 'warn').length || 0
+  const isProtectedVercelPreview = Boolean(
+    previewUrl && /-[a-z0-9]{9}-[a-z0-9-]+-projects\.vercel\.app/i.test(previewUrl)
+  )
+  const isSameOriginPreview = useMemo(() => {
+    if (!previewUrl) return false
+    try {
+      return new URL(previewUrl).origin === window.location.origin
+    } catch {
+      return false
+    }
+  }, [previewUrl])
 
   return (
     <div className="page">
@@ -260,6 +271,18 @@ export default function PreviewPage() {
             title="No live URL loaded"
             description="Paste your deployed HTTPS site URL or fetch it from a Vercel project above."
           />
+        ) : isProtectedVercelPreview ? (
+          <EmptyState
+            icon={ExternalLink}
+            title="Preview protected by Vercel SSO"
+            description="This immutable deployment URL redirects to Vercel login, which blocks iframe embedding. Open it directly in a new tab, or load the project's public production alias."
+            action={
+              <a className="btn-primary btn-sm" href={previewUrl} target="_blank" rel="noreferrer">
+                <span>Open live deployment</span>
+                <ExternalLink size={16} strokeWidth={1.5} />
+              </a>
+            }
+          />
         ) : (
           <div className="preview-stage">
             <div className="preview-frame-wrap" style={{ width: activeViewport.width }}>
@@ -268,7 +291,11 @@ export default function PreviewPage() {
                 src={previewUrl}
                 title="Live website preview"
                 className="preview-iframe"
-                sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                sandbox={
+                  isSameOriginPreview
+                    ? 'allow-scripts allow-forms allow-popups'
+                    : 'allow-scripts allow-same-origin allow-forms allow-popups'
+                }
                 loading="lazy"
               />
             </div>

@@ -139,7 +139,7 @@ export default function EditProjectPage() {
     <div className="page">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Edit Existing Project</h1>
+          <h1 className="page-title">Manual Edit</h1>
           <p className="page-subtitle">
             Iteratively update any GitHub repository using natural-language instructions, quick presets, and your uploaded media via <code>POST /update-project</code>.
           </p>

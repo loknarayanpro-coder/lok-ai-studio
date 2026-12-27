@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  isValidProjectName,
+  isValidRepoName,
+  safeEqual,
+  signSessionToken,
+  verifySessionToken
+} from '../api/_lib/proxy.js'
+import {
+  compileAgentEditPrompt,
+  compileAgentGenerationPrompt,
+  createEmptyAgentProject,
+  deriveProjectSlug,
+  extractImageSearchQuery
+} from '../src/utils/agentHelpers.js'
+import {
+  deriveRepairState,
+  extractBuildInfo,
+  extractDeploymentInfo,
+  isTerminalBuildStatus,
+  isTerminalDeploymentStatus,
+  normalizeFilesList,
+  safeUrl
+} from '../src/utils/format.js'
+import {
+  formatFileSize,
+  parseVideoUrl,
+  sanitizeFilename,
+  sanitizeSvg,
+  validateImageFile
+} from '../src/utils/media.js'
+
+// --- SECURITY & PROXY VALIDATION ---
+test('safeEqual compares matching and non-matching strings safely', () => {
+  assert.equal(safeEqual('secret123', 'secret123'), true)
+  assert.equal(safeEqual('secret123', 'secret124'), false)
+  assert.equal(safeEqual('short', 'much-longer'), false)
+  assert.equal(safeEqual('a', null), false)
+})
+
+test('isValidRepoName accepts owner/repo and rejects traversal or injection', () => {
+  assert.equal(isValidRepoName('loknarayanpro-coder/lok-ai-studio'), true)
+  assert.equal(isValidRepoName('lok-ai-studio'), true)
+  assert.equal(isValidRepoName('../etc/passwd'), false)
+  assert.equal(isValidRepoName('owner/repo?foo=bar'), false)
+  assert.equal(isValidRepoName('a/b/c'), false)
+  assert.equal(isValidRepoName(''), false)
+})
+
+test('isValidProjectName validates Vercel project slugs strictly', () => {
+  assert.equal(isValidProjectName('lok-ai-studio'), true)
+  assert.equal(isValidProjectName('my_app.v2'), true)
+  assert.equal(isValidProjectName('owner/repo'), false)
+  assert.equal(isValidProjectName('../bad'), false)
+  assert.equal(isValidProjectName(''), false)
+})
+
+test('session token signing and verification rejects tampered tokens', () => {
+  const prevPw = process.env.LOK_STUDIO_PASSWORD
+  const prevSec = process.env.LOK_SESSION_SECRET
+  process.env.LOK_STUDIO_PASSWORD = 'test-password-only'
+  process.env.LOK_SESSION_SECRET = 'test-signing-secret-only'
+  try {
+    const token = signSessionToken()
+    assert.ok(token && token.includes('.'))
+    assert.equal(verifySessionToken(token), true)
+    assert.equal(verifySessionToken(`${token}x`), false)
+    assert.equal(verifySessionToken('invalid.token'), false)
+    assert.equal(verifySessionToken(''), false)
+  } finally {
+    if (prevPw === undefined) delete process.env.LOK_STUDIO_PASSWORD
+    else process.env.LOK_STUDIO_PASSWORD = prevPw
+    if (prevSec === undefined) delete process.env.LOK_SESSION_SECRET
+    else process.env.LOK_SESSION_SECRET = prevSec
+  }
+})
+
+// --- MEDIA, SVG SANITIZATION & VIDEO EMBEDS ---
+test('validateImageFile allows safe images and blocks videos/oversized/unknown types', () => {
+  assert.equal(validateImageFile({ name: 'hero.webp', type: 'image/webp', size: 10240 }).valid, true)
+  assert.equal(validateImageFile({ name: 'logo.svg', type: 'image/svg+xml', size: 2048 }).isSvg, true)
+  assert.equal(validateImageFile({ name: 'clip.mp4', type: 'video/mp4', size: 5000 }).valid, false)
+  assert.equal(validateImageFile({ name: 'huge.png', type: 'image/png', size: 5 * 1024 * 1024 }).valid, false)
+  assert.equal(validateImageFile({ name: 'big.svg', type: 'image/svg+xml', size: 300 * 1024 }).valid, false)
+  assert.equal(validateImageFile({ name: 'script.html', type: 'text/html', size: 100 }).valid, false)
+  assert.equal(validateImageFile({ name: 'empty.png', type: 'image/png', size: 0 }).valid, false)
+})
+
+test('sanitizeSvg strips dangerous elements, event handlers, and javascript URIs', () => {
+  const dirty = '<svg viewBox="0 0 10 10" onload="alert(1)"><script>evil()</script><a href="javascript:alert(2)"><rect width="10" height="10" onclick="x()"/></a></svg>'
+  const result = sanitizeSvg(dirty)
+  assert.equal(result.safe, true)
+  assert.ok(!/<script/i.test(result.content))
+  assert.ok(!/onload=/i.test(result.content))
+  assert.ok(!/onclick=/i.test(result.content))
+  assert.ok(!/javascript:/i.test(result.content))
+  assert.ok(result.warnings.length >= 2)
+  assert.equal(sanitizeSvg('<div>not svg</div>').safe, false)
+})
+
+test('sanitizeFilename strips traversal and normalizes names', () => {
+  assert.equal(sanitizeFilename('../../My Hero Image!.PNG'), 'my-hero-image.png')
+  assert.equal(sanitizeFilename('brand logo (final).svg'), 'brand-logo-final.svg')
+})
+
+test('formatFileSize formats bytes, KB, and MB cleanly', () => {
+  assert.equal(formatFileSize(512), '512 B')
+  assert.equal(formatFileSize(2048), '2.0 KB')
+  assert.equal(formatFileSize(2 * 1024 * 1024), '2.00 MB')
+})
+
+test('parseVideoUrl handles YouTube, Vimeo, HTTPS external, and rejects HTTP/invalid', () => {
+  const yt = parseVideoUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  assert.equal(yt.valid, true)
+  assert.equal(yt.provider, 'youtube')
+  assert.equal(yt.embedUrl, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0')
+
+  const ytShort = parseVideoUrl('https://youtu.be/dQw4w9WgXcQ')
+  assert.equal(ytShort.valid, true)
+  assert.equal(ytShort.id, 'dQw4w9WgXcQ')
+
+  const vimeo = parseVideoUrl('https://vimeo.com/76979871')
+  assert.equal(vimeo.valid, true)
+  assert.equal(vimeo.provider, 'vimeo')
+
+  const ext = parseVideoUrl('https://cdn.example.com/demo.mp4')
+  assert.equal(ext.valid, true)
+  assert.equal(ext.provider, 'external')
+
+  assert.equal(parseVideoUrl('http://cdn.example.com/demo.mp4').valid, false)
+  assert.equal(parseVideoUrl('javascript:alert(1)').valid, false)
+})
+
+// --- FORMAT & STATUS HELPERS ---
+test('safeUrl blocks unsafe protocols and normalizes valid URLs', () => {
+  assert.equal(safeUrl('javascript:alert(1)'), null)
+  assert.equal(safeUrl('data:text/html,hi'), null)
+  assert.equal(safeUrl('https://lok-ai-studio.vercel.app'), 'https://lok-ai-studio.vercel.app/')
+  assert.equal(safeUrl('lok-ai-studio.vercel.app'), 'https://lok-ai-studio.vercel.app/')
+})
+
+test('extractBuildInfo reads snake_case build_status including not_started', () => {
+  const info = extractBuildInfo({
+    success: true,
+    repository: 'loknarayanpro-coder/lok-ai-studio',
+    build_status: 'not_started'
+  })
+  assert.equal(info.repo, 'loknarayanpro-coder/lok-ai-studio')
+  assert.equal(info.status, 'not_started')
+  assert.equal(isTerminalBuildStatus(info), false)
+  assert.equal(isTerminalBuildStatus({ status: 'completed', conclusion: 'success' }), true)
+})
+
+test('extractDeploymentInfo normalizes READY deployments', () => {
+  const info = extractDeploymentInfo({
+    project: 'lok-ai-studio',
+    readyState: 'READY',
+    id: 'dpl_123',
+    url: 'https://lok-ai-studio.vercel.app'
+  })
+  assert.equal(info.ready, true)
+  assert.equal(info.id, 'dpl_123')
+  assert.equal(isTerminalDeploymentStatus(info), true)
+  assert.equal(isTerminalDeploymentStatus({ state: 'BUILDING' }), false)
+})
+
+test('deriveRepairState handles all repair state categories honestly', () => {
+  assert.equal(deriveRepairState({ conclusion: 'success' }).code, 'not_needed')
+  assert.equal(deriveRepairState({ repair_triggered: true }).code, 'triggered')
+  assert.equal(deriveRepairState({ repair_status: 'in_progress' }).code, 'in_progress')
+  assert.equal(deriveRepairState({ repair_status: 'repaired' }).code, 'successful')
+  assert.equal(deriveRepairState({ repair_status: 'repair_failed' }).code, 'failed')
+  assert.equal(deriveRepairState({ repair_status: 'max_attempts_reached' }).code, 'limit_reached')
+  assert.equal(deriveRepairState({ conclusion: 'failure' }).code, 'failed_build')
+})
+
+test('normalizeFilesList handles strings, objects, and records', () => {
+  assert.deepEqual(normalizeFilesList(['a.js', { path: 'b.css' }]), ['a.js', 'b.css'])
+  assert.deepEqual(normalizeFilesList({ 'index.html': '...', 'app.js': '...' }), ['index.html', 'app.js'])
+})
+
+// --- AGENT BUILDER HELPERS ---
+test('deriveProjectSlug and extractImageSearchQuery produce sensible identifiers', () => {
+  const slug = deriveProjectSlug('Build a sleek SaaS landing page for PulseGrid monitoring platform')
+  assert.ok(slug.includes('pulsegrid'))
+  assert.ok(!slug.includes(' '))
+
+  assert.equal(extractImageSearchQuery('Build an Italian restaurant website'), 'modern restaurant interior dining')
+  assert.equal(extractImageSearchQuery('Minimalist developer portfolio'), 'minimalist creative workspace desk')
+})
+
+test('createEmptyAgentProject isolates project arrays and prompts include assets/images', () => {
+  const a = createEmptyAgentProject({ name: 'Site A' })
+  const b = createEmptyAgentProject({ name: 'Site B' })
+  assert.notEqual(a.id, b.id)
+  a.messages.push({ id: '1' })
+  assert.equal(b.messages.length, 0)
+
+  const genPrompt = compileAgentGenerationPrompt({
+    userPrompt: 'Build a coffee shop site',
+    framework: 'react-vite',
+    stockImages: [{ title: 'Cafe', url: 'https://example.com/cafe.jpg' }],
+    uploadedAssets: [{ filename: 'logo.svg', repoPath: '/assets/logo.svg', role: 'logo' }]
+  })
+  assert.ok(genPrompt.includes('React + Vite'))
+  assert.ok(genPrompt.includes('/assets/logo.svg'))
+  assert.ok(genPrompt.includes('https://example.com/cafe.jpg'))
+
+  const editPrompt = compileAgentEditPrompt({
+    userPrompt: 'Make header darker',
+    uploadedAssets: [{ filename: 'banner.webp', repoPath: '/assets/banner.webp' }]
+  })
+  assert.ok(editPrompt.includes('Make header darker'))
+  assert.ok(editPrompt.includes('/assets/banner.webp'))
+})

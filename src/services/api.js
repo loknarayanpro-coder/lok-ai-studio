@@ -1,4 +1,9 @@
 const DEFAULT_TIMEOUT_MS = 30000
+const RETRYABLE_CODES = new Set(['TIMEOUT', 'NETWORK_ERROR'])
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
 
 let unauthorizedHandler = null
 
@@ -17,6 +22,29 @@ export class ApiError extends Error {
 }
 
 async function request(path, options = {}) {
+  const {
+    method = 'GET',
+    body,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    signal,
+    retries = method === 'GET' ? 1 : 0
+  } = options
+
+  let lastErr
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await requestOnce(path, { method, body, timeoutMs, signal })
+    } catch (err) {
+      lastErr = err
+      const canRetry = attempt < retries && RETRYABLE_CODES.has(err?.code) && !signal?.aborted
+      if (!canRetry) throw err
+      await sleep(450)
+    }
+  }
+  throw lastErr
+}
+
+async function requestOnce(path, options = {}) {
   const {
     method = 'GET',
     body,
@@ -100,11 +128,11 @@ async function request(path, options = {}) {
 
 export const api = {
   getHealth(signal) {
-    return request('/api/health', { method: 'GET', timeoutMs: 15000, signal })
+    return request('/api/health', { method: 'GET', timeoutMs: 20000, signal, retries: 1 })
   },
 
   getSession(signal) {
-    return request('/api/auth/session', { method: 'GET', timeoutMs: 10000, signal })
+    return request('/api/auth/session', { method: 'GET', timeoutMs: 15000, signal, retries: 1 })
   },
 
   login(password) {
