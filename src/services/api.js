@@ -170,8 +170,10 @@ export const api = {
     })
   },
 
-  deleteRepo(repo, signal) {
-    return request(`/api/repos?repo=${encodeURIComponent(repo)}`, {
+  deleteRepo(repo, { target = 'both', project = '' } = {}, signal) {
+    const qs = new URLSearchParams({ repo, target })
+    if (project) qs.set('project', project)
+    return request(`/api/repos?${qs.toString()}`, {
       method: 'DELETE',
       timeoutMs: 30000,
       signal

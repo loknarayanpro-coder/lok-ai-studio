@@ -82,6 +82,8 @@ export default function ProjectsPage() {
 
   // Delete project confirmation state
   const [deleteTarget, setDeleteTarget] = useState(null) // { repo, fullName, htmlUrl, kind: 'github' | 'local' }
+  const [deleteScope, setDeleteScope] = useState('both') // 'github' | 'vercel' | 'both'
+  const [deleteVercelProject, setDeleteVercelProject] = useState('')
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -124,6 +126,8 @@ export default function ProjectsPage() {
 
   function openDeleteModal(target) {
     setDeleteTarget(target)
+    setDeleteScope('both')
+    setDeleteVercelProject(target.vercelProject || target.repo)
     setDeleteConfirmText('')
     setDeleteError('')
     setWorkerDeleteMissing(false)
@@ -151,20 +155,34 @@ export default function ProjectsPage() {
       return
     }
 
+    const projectName = (deleteVercelProject || deleteTarget.repo).trim()
     setDeleting(true)
     setDeleteError('')
     try {
-      await api.deleteRepo(deleteTarget.fullName || deleteTarget.repo)
-      setRepos(prev => prev.filter(r => r.fullName !== deleteTarget.fullName && r.name !== deleteTarget.repo))
-      removeTrackedProject(deleteTarget.fullName || deleteTarget.repo)
-      removeTrackedProject(deleteTarget.repo)
-      notify(`Deleted ${deleteTarget.fullName || deleteTarget.repo}.`, 'success', 'Project deleted')
+      await api.deleteRepo(deleteTarget.fullName || deleteTarget.repo, {
+        target: deleteScope,
+        project: deleteScope === 'github' ? '' : projectName
+      })
+
+      if (deleteScope === 'github' || deleteScope === 'both') {
+        setRepos(prev => prev.filter(r => r.fullName !== deleteTarget.fullName && r.name !== deleteTarget.repo))
+        removeTrackedProject(deleteTarget.fullName || deleteTarget.repo)
+        removeTrackedProject(deleteTarget.repo)
+      }
+
+      const scopeLabel =
+        deleteScope === 'both'
+          ? 'GitHub and Vercel'
+          : deleteScope === 'github'
+            ? 'GitHub'
+            : 'Vercel'
+      notify(`Deleted ${deleteTarget.repo} from ${scopeLabel}.`, 'success', 'Project deleted')
       closeDeleteModal()
     } catch (err) {
       if (err.status === 501 || err.code === 'DELETE_REPO_ENDPOINT_MISSING') {
         setWorkerDeleteMissing(true)
       }
-      setDeleteError(err.message || 'Unable to delete repository.')
+      setDeleteError(err.message || 'Unable to delete project.')
       notify(err.message || 'Delete failed.', 'error')
     } finally {
       setDeleting(false)
@@ -537,7 +555,7 @@ export default function ProjectsPage() {
         <div className="modal-backdrop" role="presentation" onClick={closeDeleteModal}>
           <div className="modal" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
             <h2 className="modal-title">
-              {deleteTarget.kind === 'local' ? 'Remove tracked project?' : 'Delete GitHub project?'}
+              {deleteTarget.kind === 'local' ? 'Remove tracked project?' : 'Delete project'}
             </h2>
             {deleteTarget.kind === 'local' ? (
               <p className="modal-desc">
@@ -545,11 +563,65 @@ export default function ProjectsPage() {
               </p>
             ) : (
               <>
-                <p className="modal-desc">
-                  This sends <code>DELETE /api/repos?repo={deleteTarget.fullName}</code> to permanently delete the repository via your Worker. Type <code>{deleteTarget.repo}</code> to confirm.
-                </p>
                 <div className="field">
-                  <label htmlFor="delete-confirm-input" className="field-label">Confirm repository name</label>
+                  <span className="field-label">Where should it be deleted?</span>
+                  <div className="segmented-grid-3">
+                    <button
+                      type="button"
+                      className={`segment-card ${deleteScope === 'github' ? 'is-selected' : ''}`}
+                      onClick={() => setDeleteScope('github')}
+                    >
+                      <span className="segment-title">GitHub</span>
+                      <span className="segment-hint">Repo only</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`segment-card ${deleteScope === 'vercel' ? 'is-selected' : ''}`}
+                      onClick={() => setDeleteScope('vercel')}
+                    >
+                      <span className="segment-title">Vercel</span>
+                      <span className="segment-hint">Deployment only</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`segment-card ${deleteScope === 'both' ? 'is-selected' : ''}`}
+                      onClick={() => setDeleteScope('both')}
+                    >
+                      <span className="segment-title">Both</span>
+                      <span className="segment-hint">GitHub + Vercel</span>
+                    </button>
+                  </div>
+                </div>
+
+                {(deleteScope === 'vercel' || deleteScope === 'both') && (
+                  <div className="field">
+                    <label htmlFor="delete-vercel-name" className="field-label">Vercel project name</label>
+                    <input
+                      id="delete-vercel-name"
+                      type="text"
+                      className="input is-mono"
+                      value={deleteVercelProject}
+                      onChange={e => setDeleteVercelProject(e.target.value)}
+                      placeholder={deleteTarget.repo}
+                    />
+                  </div>
+                )}
+
+                <p className="modal-desc">
+                  {deleteScope === 'github' && (
+                    <>Deletes GitHub repository <code>{deleteTarget.fullName}</code> only. The Vercel project stays untouched.</>
+                  )}
+                  {deleteScope === 'vercel' && (
+                    <>Deletes Vercel project <code>{deleteVercelProject || deleteTarget.repo}</code> only. The GitHub repository stays untouched.</>
+                  )}
+                  {deleteScope === 'both' && (
+                    <>Deletes GitHub repository <code>{deleteTarget.fullName}</code> and Vercel project <code>{deleteVercelProject || deleteTarget.repo}</code>.</>
+                  )}
+                  {' '}Type <code>{deleteTarget.repo}</code> to confirm.
+                </p>
+
+                <div className="field">
+                  <label htmlFor="delete-confirm-input" className="field-label">Confirm project name</label>
                   <input
                     id="delete-confirm-input"
                     type="text"
@@ -557,7 +629,6 @@ export default function ProjectsPage() {
                     value={deleteConfirmText}
                     onChange={e => setDeleteConfirmText(e.target.value)}
                     placeholder={deleteTarget.repo}
-                    autoFocus
                   />
                 </div>
               </>
@@ -568,16 +639,31 @@ export default function ProjectsPage() {
                 <AlertCircle size={16} strokeWidth={1.5} />
                 <div className="alert-body">
                   <p>{deleteError}</p>
-                  {workerDeleteMissing && deleteTarget.htmlUrl && (
-                    <a
-                      href={`${deleteTarget.htmlUrl}/settings`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-link mt-12"
-                    >
-                      <span>Open GitHub repo settings to delete</span>
-                      <ExternalLink size={14} strokeWidth={1.5} />
-                    </a>
+                  {workerDeleteMissing && (
+                    <div className="inline-links mt-12">
+                      {(deleteScope === 'github' || deleteScope === 'both') && deleteTarget.htmlUrl && (
+                        <a
+                          href={`${deleteTarget.htmlUrl}/settings`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-link"
+                        >
+                          <span>GitHub Settings</span>
+                          <ExternalLink size={14} strokeWidth={1.5} />
+                        </a>
+                      )}
+                      {(deleteScope === 'vercel' || deleteScope === 'both') && (
+                        <a
+                          href={`https://vercel.com/dashboard`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-link"
+                        >
+                          <span>Vercel Dashboard</span>
+                          <ExternalLink size={14} strokeWidth={1.5} />
+                        </a>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
@@ -594,7 +680,17 @@ export default function ProjectsPage() {
                 disabled={deleting || (deleteTarget.kind === 'github' && deleteConfirmText.trim() !== deleteTarget.repo)}
               >
                 <Trash2 size={15} strokeWidth={1.5} />
-                <span>{deleting ? 'Deleting…' : deleteTarget.kind === 'local' ? 'Remove' : 'Delete project'}</span>
+                <span>
+                  {deleting
+                    ? 'Deleting…'
+                    : deleteTarget.kind === 'local'
+                      ? 'Remove'
+                      : deleteScope === 'both'
+                        ? 'Delete from both'
+                        : deleteScope === 'github'
+                          ? 'Delete from GitHub'
+                          : 'Delete from Vercel'}
+                </span>
               </button>
             </div>
           </div>
