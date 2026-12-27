@@ -1,0 +1,154 @@
+const DEFAULT_TIMEOUT_MS = 30000
+
+export class ApiError extends Error {
+  constructor(message, { status = 0, code = 'API_ERROR', data = null } = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+    this.data = data
+  }
+}
+
+async function request(path, options = {}) {
+  const {
+    method = 'GET',
+    body,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    signal
+  } = options
+
+  const controller = new AbortController()
+  const onExternalAbort = () => controller.abort()
+  if (signal) {
+    if (signal.aborted) {
+      throw new ApiError('Request cancelled', { code: 'ABORTED' })
+    }
+    signal.addEventListener('abort', onExternalAbort, { once: true })
+  }
+
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+
+  try {
+    const headers = { Accept: 'application/json' }
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json'
+    }
+
+    const res = await fetch(path, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller.signal
+    })
+
+    const rawText = await res.text()
+    let data = null
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText)
+      } catch {
+        data = { raw: rawText }
+      }
+    }
+
+    if (!res.ok) {
+      const msg =
+        (data && typeof data === 'object' && (data.error || data.message)) ||
+        `Request failed with status ${res.status}`
+      throw new ApiError(msg, {
+        status: res.status,
+        code: (data && data.code) || (res.status === 401 ? 'AUTH_REQUIRED' : 'HTTP_ERROR'),
+        data
+      })
+    }
+
+    return data ?? {}
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    if (error?.name === 'AbortError') {
+      if (signal?.aborted) {
+        throw new ApiError('Request cancelled', { code: 'ABORTED' })
+      }
+      throw new ApiError('Request timed out. The backend took too long to respond.', {
+        status: 504,
+        code: 'TIMEOUT'
+      })
+    }
+    throw new ApiError('Network error. Unable to reach the Studio API.', {
+      status: 0,
+      code: 'NETWORK_ERROR'
+    })
+  } finally {
+    clearTimeout(timer)
+    if (signal) {
+      signal.removeEventListener('abort', onExternalAbort)
+    }
+  }
+}
+
+export const api = {
+  getHealth(signal) {
+    return request('/api/health', { method: 'GET', timeoutMs: 15000, signal })
+  },
+
+  getSession(signal) {
+    return request('/api/auth/session', { method: 'GET', timeoutMs: 10000, signal })
+  },
+
+  login(passphrase) {
+    return request('/api/auth/login', {
+      method: 'POST',
+      body: { passphrase },
+      timeoutMs: 15000
+    })
+  },
+
+  logout() {
+    return request('/api/auth/logout', { method: 'POST', timeoutMs: 10000 })
+  },
+
+  sendChat(message, signal) {
+    return request('/api/chat', {
+      method: 'POST',
+      body: { message },
+      timeoutMs: 65000,
+      signal
+    })
+  },
+
+  generateWebsite(payload, signal) {
+    return request('/api/generate', {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 185000,
+      signal
+    })
+  },
+
+  updateProject(payload, signal) {
+    return request('/api/update-project', {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 185000,
+      signal
+    })
+  },
+
+  getBuildStatus(repo, signal) {
+    return request(`/api/status?repo=${encodeURIComponent(repo)}`, {
+      method: 'GET',
+      timeoutMs: 65000,
+      signal
+    })
+  },
+
+  getDeploymentStatus(project, signal) {
+    return request(`/api/deployment-status?project=${encodeURIComponent(project)}`, {
+      method: 'GET',
+      timeoutMs: 35000,
+      signal
+    })
+  }
+}
