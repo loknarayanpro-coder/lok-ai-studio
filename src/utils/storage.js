@@ -9,6 +9,8 @@ export const STORAGE_KEYS = {
   editHistory: 'lok_studio_edit_history',
   builderDraft: 'lok_studio_builder_draft',
   builderStep: 'lok_studio_builder_step',
+  agentProjects: 'lok_studio_agent_projects',
+  activeAgentProjectId: 'lok_studio_active_agent_project',
   theme: 'lok_studio_theme',
   sidebarCollapsed: 'lok_studio_sidebar_collapsed'
 }

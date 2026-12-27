@@ -21,11 +21,10 @@ const GROUPS = [
   {
     label: 'Build',
     items: [
-      { id: 'workspace', label: 'AI Workspace', icon: MessageSquare },
-      { id: 'create', label: 'Website Builder', icon: Globe },
-      { id: 'assets', label: 'Asset Library', icon: Image },
+      { id: 'create', label: 'AI Builder', icon: Globe },
+      { id: 'workspace', label: 'AI Chat', icon: MessageSquare },
       { id: 'projects', label: 'My Projects', icon: FolderGit2 },
-      { id: 'edit', label: 'Edit Existing Project', icon: GitCommitHorizontal }
+      { id: 'assets', label: 'Asset Library', icon: Image }
     ]
   },
   {
@@ -34,7 +33,8 @@ const GROUPS = [
       { id: 'preview', label: 'Preview & QA', icon: Eye },
       { id: 'builds', label: 'Build Monitor', icon: Activity },
       { id: 'deployments', label: 'Deployments', icon: Rocket },
-      { id: 'repair', label: 'AI Repair Center', icon: Wrench }
+      { id: 'repair', label: 'AI Repair Center', icon: Wrench },
+      { id: 'edit', label: 'Manual Edit', icon: GitCommitHorizontal }
     ]
   }
 ]

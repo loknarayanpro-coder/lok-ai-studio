@@ -66,6 +66,7 @@ export default function ProjectsPage() {
     addTrackedProject,
     removeTrackedProject,
     openProjectIn,
+    openRepoInAgent,
     notify
   } = useStudio()
 
@@ -435,11 +436,11 @@ export default function ProjectsPage() {
               <div className="project-card-actions">
                 <button
                   type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => openProjectIn('edit', repo.fullName || repo.name, repo.name)}
+                  className="btn-primary btn-sm"
+                  onClick={() => openRepoInAgent(repo.fullName || repo.name, repo.name, repo.htmlUrl)}
                 >
                   <GitCommitHorizontal size={16} strokeWidth={1.5} />
-                  <span>Edit</span>
+                  <span>Open in AI</span>
                 </button>
                 <button
                   type="button"

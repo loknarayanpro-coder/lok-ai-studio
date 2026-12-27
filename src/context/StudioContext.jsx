@@ -1,26 +1,28 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api, setUnauthorizedHandler } from '../services/api.js'
+import { createEmptyAgentProject } from '../utils/agentHelpers.js'
 import { createInitialBuilderDraft } from '../utils/builderConfig.js'
 import { readStorage, STORAGE_KEYS, writeStorage } from '../utils/storage.js'
 
 const StudioContext = createContext(null)
 
 export const NAV_ROUTES = [
-  { id: 'workspace', label: 'AI Workspace', path: '/' },
-  { id: 'create', label: 'Website Builder', path: '/create' },
-  { id: 'assets', label: 'Asset Library', path: '/assets' },
+  { id: 'create', label: 'AI Builder', path: '/' },
+  { id: 'workspace', label: 'AI Chat', path: '/chat' },
   { id: 'projects', label: 'My Projects', path: '/projects' },
-  { id: 'edit', label: 'Edit Existing Project', path: '/edit' },
+  { id: 'assets', label: 'Asset Library', path: '/assets' },
   { id: 'preview', label: 'Preview & QA', path: '/preview' },
   { id: 'builds', label: 'Build Monitor', path: '/builds' },
   { id: 'deployments', label: 'Deployments', path: '/deployments' },
   { id: 'repair', label: 'AI Repair Center', path: '/repair' },
+  { id: 'edit', label: 'Manual Edit', path: '/edit' },
   { id: 'settings', label: 'Settings', path: '/settings' }
 ]
 
 function routeFromPath(pathname) {
+  if (pathname === '/create') return 'create'
   const match = NAV_ROUTES.find(r => r.path === pathname)
-  return match ? match.id : 'workspace'
+  return match ? match.id : 'create'
 }
 
 export function StudioProvider({ children }) {
@@ -92,6 +94,124 @@ export function StudioProvider({ children }) {
   // Track which routes have been visited so they stay mounted (zero refresh/state loss!)
   const [visitedRoutes, setVisitedRoutes] = useState(() => [routeFromPath(window.location.pathname)])
 
+  // Isolated multi-project Agent Builder memory
+  const [agentProjects, setAgentProjects] = useState(() => {
+    const saved = readStorage(STORAGE_KEYS.agentProjects, [])
+    if (Array.isArray(saved) && saved.length > 0) return saved
+    return [createEmptyAgentProject()]
+  })
+  const [activeAgentProjectId, setActiveAgentProjectId] = useState(() => {
+    const savedId = readStorage(STORAGE_KEYS.activeAgentProjectId, '')
+    return savedId || ''
+  })
+
+  // Ensure activeAgentProjectId always points to a valid project
+  const effectiveActiveProjectId = useMemo(() => {
+    if (agentProjects.some(p => p.id === activeAgentProjectId)) return activeAgentProjectId
+    return agentProjects[0]?.id || ''
+  }, [agentProjects, activeAgentProjectId])
+
+  const activeAgentProject = useMemo(
+    () => agentProjects.find(p => p.id === effectiveActiveProjectId) || agentProjects[0],
+    [agentProjects, effectiveActiveProjectId]
+  )
+
+  useEffect(() => {
+    const compact = agentProjects.slice(0, 30).map(p => ({
+      ...p,
+      messages: (p.messages || []).slice(-60).map(m => ({
+        ...m,
+        // Keep metadata; drop huge inline image dataUrls if needed
+        assets: (m.assets || []).map(({ dataUrl, base64, svgText, ...rest }) => rest)
+      })),
+      assets: (p.assets || []).map(({ base64, svgText, ...rest }) =>
+        rest.dataUrl && rest.dataUrl.length > 100000 ? { ...rest, dataUrl: '' } : rest
+      )
+    }))
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.agentProjects, JSON.stringify(compact))
+    } catch {
+      const ultraCompact = compact.map(p => ({ ...p, assets: [] }))
+      writeStorage(STORAGE_KEYS.agentProjects, ultraCompact)
+    }
+  }, [agentProjects])
+
+  useEffect(() => {
+    if (effectiveActiveProjectId) {
+      writeStorage(STORAGE_KEYS.activeAgentProjectId, effectiveActiveProjectId)
+    }
+  }, [effectiveActiveProjectId])
+
+  const createAgentProject = useCallback((overrides = {}) => {
+    const fresh = createEmptyAgentProject(overrides)
+    setAgentProjects(prev => [fresh, ...prev].slice(0, 30))
+    setActiveAgentProjectId(fresh.id)
+    return fresh
+  }, [])
+
+  const updateAgentProject = useCallback((projectId, updater) => {
+    setAgentProjects(prev =>
+      prev.map(p => {
+        if (p.id !== projectId) return p
+        const next = typeof updater === 'function' ? updater(p) : { ...p, ...updater }
+        return { ...next, updatedAt: new Date().toISOString() }
+      })
+    )
+  }, [])
+
+  const selectAgentProject = useCallback((projectId) => {
+    setActiveAgentProjectId(projectId)
+  }, [])
+
+  const removeAgentProject = useCallback((projectId) => {
+    setAgentProjects(prev => {
+      const filtered = prev.filter(p => p.id !== projectId)
+      if (filtered.length === 0) {
+        const fresh = createEmptyAgentProject()
+        setActiveAgentProjectId(fresh.id)
+        return [fresh]
+      }
+      if (effectiveActiveProjectId === projectId) {
+        setActiveAgentProjectId(filtered[0].id)
+      }
+      return filtered
+    })
+  }, [effectiveActiveProjectId])
+
+  const navigate = useCallback((routeId) => {
+    const target = NAV_ROUTES.find(r => r.id === routeId) || NAV_ROUTES[0]
+    setActiveRoute(target.id)
+    setVisitedRoutes(prev => (prev.includes(target.id) ? prev : [...prev, target.id]))
+    setMobileNavOpen(false)
+    if (window.location.pathname !== target.path) {
+      window.history.pushState({}, '', target.path)
+    }
+  }, [])
+
+  const openRepoInAgent = useCallback((repoFullName, vercelProject = '', repoUrl = '') => {
+    const cleanRepo = (repoFullName || '').trim()
+    if (!cleanRepo) return
+    const existing = agentProjects.find(
+      p => p.repo && p.repo.toLowerCase() === cleanRepo.toLowerCase()
+    )
+    if (existing) {
+      setActiveAgentProjectId(existing.id)
+    } else {
+      const shortName = cleanRepo.includes('/') ? cleanRepo.split('/')[1] : cleanRepo
+      const fresh = createEmptyAgentProject({
+        name: shortName,
+        repo: cleanRepo,
+        vercelProject: vercelProject || shortName,
+        repoUrl: repoUrl || (cleanRepo.includes('/') ? `https://github.com/${cleanRepo}` : '')
+      })
+      setAgentProjects(prev => [fresh, ...prev].slice(0, 30))
+      setActiveAgentProjectId(fresh.id)
+    }
+    setSelectedRepo(cleanRepo)
+    if (vercelProject) setSelectedVercelProject(vercelProject)
+    navigate('create')
+  }, [agentProjects, navigate])
+
   // Notifications
   const [notifications, setNotifications] = useState([])
   const notifCounter = useRef(0)
@@ -129,16 +249,6 @@ export function StudioProvider({ children }) {
     setUnauthorizedHandler(handleSessionExpired)
     return () => setUnauthorizedHandler(null)
   }, [handleSessionExpired])
-
-  const navigate = useCallback((routeId) => {
-    const target = NAV_ROUTES.find(r => r.id === routeId) || NAV_ROUTES[0]
-    setActiveRoute(target.id)
-    setVisitedRoutes(prev => (prev.includes(target.id) ? prev : [...prev, target.id]))
-    setMobileNavOpen(false)
-    if (window.location.pathname !== target.path) {
-      window.history.pushState({}, '', target.path)
-    }
-  }, [])
 
   useEffect(() => {
     const onPopState = () => {
@@ -304,7 +414,7 @@ export function StudioProvider({ children }) {
     setSessionInfo(prev => (prev ? { ...prev, authenticated: false } : prev))
     setAuthNotice('')
     setAuthStatus('unauthenticated')
-    setActiveRoute('workspace')
+    setActiveRoute('create')
     if (window.location.pathname !== '/') {
       window.history.pushState({}, '', '/')
     }
@@ -491,6 +601,14 @@ export function StudioProvider({ children }) {
     canRedo: builderRedoStack.length > 0,
     builderSaveStatus,
     resetBuilderProject,
+    agentProjects,
+    activeAgentProject,
+    activeAgentProjectId: effectiveActiveProjectId,
+    createAgentProject,
+    updateAgentProject,
+    selectAgentProject,
+    removeAgentProject,
+    openRepoInAgent,
     visitedRoutes,
     notifications,
     notify,
@@ -508,7 +626,10 @@ export function StudioProvider({ children }) {
     editHistory, addEditHistoryEntry,
     builderDraft, updateBuilderDraft, builderStep,
     builderUndo, builderRedo, builderUndoStack.length, builderRedoStack.length,
-    builderSaveStatus, resetBuilderProject, visitedRoutes,
+    builderSaveStatus, resetBuilderProject,
+    agentProjects, activeAgentProject, effectiveActiveProjectId,
+    createAgentProject, updateAgentProject, selectAgentProject,
+    removeAgentProject, openRepoInAgent, visitedRoutes,
     notifications, notify, dismissNotification
   ])
 

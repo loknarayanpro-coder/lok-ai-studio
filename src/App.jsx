@@ -6,7 +6,7 @@ import Notifications from './components/Notifications.jsx'
 import BrandMark from './components/BrandMark.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import WorkspacePage from './pages/WorkspacePage.jsx'
-import CreateWebsitePage from './pages/CreateWebsitePage.jsx'
+import AgentBuilderPage from './pages/AgentBuilderPage.jsx'
 import AssetsPage from './pages/AssetsPage.jsx'
 import ProjectsPage from './pages/ProjectsPage.jsx'
 import EditProjectPage from './pages/EditProjectPage.jsx'
@@ -17,8 +17,8 @@ import RepairCenterPage from './pages/RepairCenterPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
 
 const PAGE_MAP = {
+  create: AgentBuilderPage,
   workspace: WorkspacePage,
-  create: CreateWebsitePage,
   assets: AssetsPage,
   projects: ProjectsPage,
   edit: EditProjectPage,
