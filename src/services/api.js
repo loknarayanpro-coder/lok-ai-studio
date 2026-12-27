@@ -160,5 +160,13 @@ export const api = {
       timeoutMs: 35000,
       signal
     })
+  },
+
+  getRepos(signal) {
+    return request('/api/repos', {
+      method: 'GET',
+      timeoutMs: 30000,
+      signal
+    })
   }
 }

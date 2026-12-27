@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity,
   AlertCircle,
@@ -6,12 +6,58 @@ import {
   FolderGit2,
   GitCommitHorizontal,
   Plus,
+  RefreshCw,
   Rocket,
+  Search,
   Trash2
 } from 'lucide-react'
+import { api } from '../services/api.js'
 import { useStudio } from '../context/StudioContext.jsx'
 import EmptyState from '../components/EmptyState.jsx'
+import StatusBadge from '../components/StatusBadge.jsx'
 import { extractRepoUrl, formatDateTime, normalizeSlug, safeUrl } from '../utils/format.js'
+
+function normalizeReposPayload(data) {
+  const list = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.repos)
+      ? data.repos
+      : Array.isArray(data?.repositories)
+        ? data.repositories
+        : Array.isArray(data?.data)
+          ? data.data
+          : []
+
+  return list
+    .filter(item => item && typeof item === 'object')
+    .map(item => {
+      const name = typeof item.name === 'string' ? item.name : ''
+      const fullName = typeof item.full_name === 'string'
+        ? item.full_name
+        : typeof item.fullName === 'string'
+          ? item.fullName
+          : name
+      const isPrivate = typeof item.private === 'boolean'
+        ? item.private
+        : String(item.visibility || '').toLowerCase() === 'private'
+      const visibility = typeof item.visibility === 'string' && item.visibility.trim()
+        ? item.visibility.trim()
+        : isPrivate ? 'private' : 'public'
+
+      return {
+        id: item.id ?? fullName,
+        name: name || fullName,
+        fullName,
+        description: typeof item.description === 'string' ? item.description.trim() : '',
+        visibility: visibility.charAt(0).toUpperCase() + visibility.slice(1).toLowerCase(),
+        isPrivate,
+        updatedAt: item.updated_at || item.updatedAt || item.pushed_at || item.pushedAt || null,
+        htmlUrl: safeUrl(item.html_url || item.htmlUrl || item.url) || extractRepoUrl(fullName),
+        defaultBranch: typeof item.default_branch === 'string' ? item.default_branch : null
+      }
+    })
+    .filter(item => item.name)
+}
 
 export default function ProjectsPage() {
   const {
@@ -22,10 +68,52 @@ export default function ProjectsPage() {
     notify
   } = useStudio()
 
+  const [repos, setRepos] = useState([])
+  const [reposLoading, setReposLoading] = useState(true)
+  const [reposError, setReposError] = useState('')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [lastLoadedAt, setLastLoadedAt] = useState(null)
+
+  // Local tracker fallback state
+  const [showTrackerForm, setShowTrackerForm] = useState(false)
   const [repoInput, setRepoInput] = useState('')
   const [vercelInput, setVercelInput] = useState('')
   const [liveInput, setLiveInput] = useState('')
-  const [showSpec, setShowSpec] = useState(false)
+
+  const loadRepos = useCallback(async (signal) => {
+    setReposLoading(true)
+    setReposError('')
+    try {
+      const data = await api.getRepos(signal)
+      const normalized = normalizeReposPayload(data)
+      setRepos(normalized)
+      setLastLoadedAt(new Date().toISOString())
+    } catch (err) {
+      if (err?.code === 'ABORTED') return
+      setReposError(err.message || 'Unable to load GitHub repositories.')
+      setRepos([])
+    } finally {
+      if (!signal?.aborted) {
+        setReposLoading(false)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    loadRepos(controller.signal)
+    return () => controller.abort()
+  }, [loadRepos])
+
+  const filteredRepos = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return repos
+    return repos.filter(r =>
+      r.fullName.toLowerCase().includes(q) ||
+      r.name.toLowerCase().includes(q) ||
+      r.description.toLowerCase().includes(q)
+    )
+  }, [repos, searchQuery])
 
   function handleAdd(e) {
     e.preventDefault()
@@ -40,7 +128,8 @@ export default function ProjectsPage() {
     setRepoInput('')
     setVercelInput('')
     setLiveInput('')
-    notify(`Added ${clean} to workspace tracker.`, 'success')
+    setShowTrackerForm(false)
+    notify(`Added ${clean} to local tracker.`, 'success')
   }
 
   return (
@@ -49,200 +138,317 @@ export default function ProjectsPage() {
         <div>
           <h1 className="page-title">My Projects</h1>
           <p className="page-subtitle">
-            Track repositories you manage with LOK AI and jump straight into editing, build monitoring, or deployment checks.
+            Live GitHub repositories loaded securely via <code>GET /api/repos</code>. Jump directly into editing, build monitoring, or deployment checks.
           </p>
+        </div>
+
+        <div className="button-row">
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => setShowTrackerForm(prev => !prev)}
+          >
+            <Plus size={16} strokeWidth={1.5} />
+            <span>{showTrackerForm ? 'Close tracker form' : 'Track manually'}</span>
+          </button>
+          <button
+            type="button"
+            className="btn-primary btn-sm"
+            onClick={() => loadRepos()}
+            disabled={reposLoading}
+          >
+            <RefreshCw size={16} strokeWidth={1.5} className={reposLoading ? 'is-spinning' : ''} />
+            <span>{reposLoading ? 'Loading' : 'Refresh'}</span>
+          </button>
         </div>
       </div>
 
-      <div className="alert is-info">
-        <AlertCircle size={16} strokeWidth={1.5} />
-        <div className="alert-body">
-          <strong>Backend repository listing endpoint not yet implemented</strong>
-          <p>
-            Verified directly against the live Worker: <code>GET /repos</code> and <code>GET /projects</code> return <code>405 Method Not Allowed</code>. No fake repositories are shown. You can track real repository names locally below, or add the missing endpoint to the Worker.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="btn-secondary btn-sm"
-          onClick={() => setShowSpec(prev => !prev)}
-        >
-          {showSpec ? 'Hide backend spec' : 'View backend spec'}
-        </button>
-      </div>
-
-      {showSpec && (
-        <div className="panel">
+      {showTrackerForm && (
+        <form className="panel" onSubmit={handleAdd}>
           <div className="panel-header">
-            <h2 className="panel-title">Required Cloudflare Worker addition</h2>
-            <span className="meta-chip is-mono">GET /repos</span>
+            <h2 className="panel-title">Add repository to local tracker</h2>
+            <span className="meta-chip">Fallback · stored locally</span>
           </div>
-          <p className="panel-desc">
-            Add an admin-protected route to the Worker that calls GitHub REST API (<code>GET /user/repos?sort=updated&amp;per_page=50</code>) using the Worker's existing GitHub token, then expose <code>GET /api/repos</code> through the Vercel proxy.
-          </p>
-          <pre className="json-pre">
-            <code>{`// Expected response (protected by X-LOK-ADMIN-KEY)
-{
-  "success": true,
-  "repos": [
-    {
-      "name": "repo-name",
-      "full_name": "owner/repo-name",
-      "html_url": "https://github.com/owner/repo-name",
-      "default_branch": "main",
-      "private": false,
-      "updated_at": "2026-12-27T00:00:00Z"
-    }
-  ]
-}`}</code>
-          </pre>
+
+          <div className="form-row-3">
+            <div className="field">
+              <label htmlFor="track-repo" className="field-label">GitHub repository</label>
+              <input
+                id="track-repo"
+                type="text"
+                className="input is-mono"
+                value={repoInput}
+                onChange={e => setRepoInput(e.target.value)}
+                placeholder="owner/repo or repo-name"
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="track-vercel" className="field-label">
+                Vercel project <span className="field-optional">optional</span>
+              </label>
+              <input
+                id="track-vercel"
+                type="text"
+                className="input is-mono"
+                value={vercelInput}
+                onChange={e => setVercelInput(e.target.value)}
+                placeholder="Defaults to repo name"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="track-live" className="field-label">
+                Live URL <span className="field-optional">optional</span>
+              </label>
+              <input
+                id="track-live"
+                type="text"
+                className="input is-mono"
+                value={liveInput}
+                onChange={e => setLiveInput(e.target.value)}
+                placeholder="https://example.vercel.app"
+              />
+            </div>
+          </div>
+
+          <div className="panel-actions">
+            <button type="submit" className="btn-primary btn-sm" disabled={!repoInput.trim()}>
+              <Plus size={16} strokeWidth={1.5} />
+              <span>Save to tracker</span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="repo-toolbar">
+        <div className="search-field">
+          <Search size={16} strokeWidth={1.5} className="search-icon" aria-hidden="true" />
+          <input
+            type="search"
+            className="input search-input"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            placeholder="Filter repositories"
+            aria-label="Filter repositories"
+          />
+        </div>
+        <div className="repo-meta-summary">
+          <span className="meta-chip is-mono">
+            {reposLoading ? 'Fetching…' : `${filteredRepos.length} ${filteredRepos.length === 1 ? 'repo' : 'repos'}`}
+          </span>
+          {lastLoadedAt && !reposLoading && (
+            <span className="muted-inline is-mono">
+              Synced {formatDateTime(lastLoadedAt)}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {reposError && (
+        <div className="alert is-danger" role="alert">
+          <AlertCircle size={16} strokeWidth={1.5} />
+          <div className="alert-body">
+            <strong>Failed to load GitHub repositories</strong>
+            <p>{reposError}</p>
+          </div>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => loadRepos()}
+            disabled={reposLoading}
+          >
+            <RefreshCw size={16} strokeWidth={1.5} />
+            <span>Retry</span>
+          </button>
         </div>
       )}
 
-      <form className="panel" onSubmit={handleAdd}>
-        <div className="panel-header">
-          <h2 className="panel-title">Add repository to tracker</h2>
-          <span className="meta-chip">Stored locally (names only)</span>
+      {reposLoading ? (
+        <div className="panel loading-panel" role="status" aria-live="polite">
+          <RefreshCw size={16} strokeWidth={1.5} className="is-spinning" />
+          <span>Loading repositories from GitHub…</span>
         </div>
-
-        <div className="form-row-3">
-          <div className="field">
-            <label htmlFor="track-repo" className="field-label">GitHub repository</label>
-            <input
-              id="track-repo"
-              type="text"
-              className="input is-mono"
-              value={repoInput}
-              onChange={e => setRepoInput(e.target.value)}
-              placeholder="owner/repo or repo-name"
-              required
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="track-vercel" className="field-label">
-              Vercel project <span className="field-optional">optional</span>
-            </label>
-            <input
-              id="track-vercel"
-              type="text"
-              className="input is-mono"
-              value={vercelInput}
-              onChange={e => setVercelInput(e.target.value)}
-              placeholder="Defaults to repo name"
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="track-live" className="field-label">
-              Live URL <span className="field-optional">optional</span>
-            </label>
-            <input
-              id="track-live"
-              type="text"
-              className="input is-mono"
-              value={liveInput}
-              onChange={e => setLiveInput(e.target.value)}
-              placeholder="https://example.vercel.app"
-            />
-          </div>
-        </div>
-
-        <div className="panel-actions">
-          <button type="submit" className="btn-primary btn-sm" disabled={!repoInput.trim()}>
-            <Plus size={16} strokeWidth={1.5} />
-            <span>Add project</span>
-          </button>
-        </div>
-      </form>
-
-      {trackedProjects.length === 0 ? (
+      ) : !reposError && repos.length === 0 ? (
         <EmptyState
           icon={FolderGit2}
-          title="No tracked repositories yet"
-          description="Add a real GitHub repository above, or generate a new project in Create Website to start tracking it here."
+          title="No GitHub repositories returned"
+          description="The Worker returned an empty repository list. Create a new project in Create Website or add one manually to the local tracker below."
           action={
-            <button type="button" className="btn-secondary btn-sm" onClick={() => openProjectIn('create')}>
-              Go to Create Website
+            <div className="button-row">
+              <button type="button" className="btn-secondary btn-sm" onClick={() => loadRepos()}>
+                <RefreshCw size={16} strokeWidth={1.5} />
+                <span>Retry</span>
+              </button>
+              <button type="button" className="btn-primary btn-sm" onClick={() => openProjectIn('create')}>
+                Create Website
+              </button>
+            </div>
+          }
+        />
+      ) : !reposError && filteredRepos.length === 0 ? (
+        <EmptyState
+          icon={Search}
+          title="No matching repositories"
+          description={`No repositories matched "${searchQuery}".`}
+          action={
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setSearchQuery('')}>
+              Clear filter
             </button>
           }
         />
       ) : (
         <div className="project-grid">
-          {trackedProjects.map(project => {
-            const ghUrl = safeUrl(project.githubUrl) || extractRepoUrl(project.repo)
-            const liveUrl = safeUrl(project.liveUrl)
-            return (
-              <article className="panel project-card" key={project.repo}>
-                <div className="project-card-head">
-                  <div className="project-card-title-group">
-                    <span className="project-icon" aria-hidden="true">
-                      <FolderGit2 size={16} strokeWidth={1.5} />
-                    </span>
-                    <div>
-                      <h3 className="project-name is-mono">{project.repo}</h3>
-                      <span className="project-meta">
-                        Vercel: <span className="is-mono">{project.vercelProject || project.repo}</span>
+          {filteredRepos.map(repo => (
+            <article className="panel project-card" key={repo.id}>
+              <div className="project-card-head">
+                <div className="project-card-title-group">
+                  <span className="project-icon" aria-hidden="true">
+                    <FolderGit2 size={16} strokeWidth={1.5} />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="project-name is-mono">{repo.name}</h3>
+                    <span className="project-meta is-mono">{repo.fullName}</span>
+                  </div>
+                </div>
+                <StatusBadge
+                  tone={repo.isPrivate ? 'warning' : 'muted'}
+                  label={repo.visibility}
+                  mono
+                />
+              </div>
+
+              <p className="repo-desc">
+                {repo.description || 'No description'}
+              </p>
+
+              <div className="project-card-meta">
+                <span>
+                  {repo.updatedAt ? `Updated ${formatDateTime(repo.updatedAt)}` : 'Update time unavailable'}
+                </span>
+                {repo.htmlUrl && (
+                  <a href={repo.htmlUrl} target="_blank" rel="noreferrer" className="inline-link">
+                    <span>GitHub</span>
+                    <ExternalLink size={16} strokeWidth={1.5} />
+                  </a>
+                )}
+              </div>
+
+              <div className="project-card-actions">
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => openProjectIn('edit', repo.name, repo.name)}
+                >
+                  <GitCommitHorizontal size={16} strokeWidth={1.5} />
+                  <span>Edit</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => openProjectIn('builds', repo.name, repo.name)}
+                >
+                  <Activity size={16} strokeWidth={1.5} />
+                  <span>Builds</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => openProjectIn('deployments', repo.name, repo.name)}
+                >
+                  <Rocket size={16} strokeWidth={1.5} />
+                  <span>Deploy</span>
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {trackedProjects.length > 0 && (
+        <section className="tracker-section">
+          <div className="section-head">
+            <h2 className="panel-title">Local tracker fallback</h2>
+            <span className="meta-chip is-mono">{trackedProjects.length} saved locally</span>
+          </div>
+
+          <div className="project-grid">
+            {trackedProjects.map(project => {
+              const ghUrl = safeUrl(project.githubUrl) || extractRepoUrl(project.repo)
+              const liveUrl = safeUrl(project.liveUrl)
+              return (
+                <article className="panel project-card" key={project.repo}>
+                  <div className="project-card-head">
+                    <div className="project-card-title-group">
+                      <span className="project-icon" aria-hidden="true">
+                        <FolderGit2 size={16} strokeWidth={1.5} />
                       </span>
+                      <div className="min-w-0">
+                        <h3 className="project-name is-mono">{project.repo}</h3>
+                        <span className="project-meta">
+                          Vercel: <span className="is-mono">{project.vercelProject || project.repo}</span>
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Remove ${project.repo}`}
+                      title="Remove from local tracker"
+                      onClick={() => removeTrackedProject(project.repo)}
+                    >
+                      <Trash2 size={16} strokeWidth={1.5} />
+                    </button>
+                  </div>
+
+                  <div className="project-card-meta">
+                    <span>Saved {formatDateTime(project.updatedAt || project.addedAt)}</span>
+                    <div className="inline-links">
+                      {ghUrl && (
+                        <a href={ghUrl} target="_blank" rel="noreferrer" className="inline-link">
+                          <span>GitHub</span>
+                          <ExternalLink size={16} strokeWidth={1.5} />
+                        </a>
+                      )}
+                      {liveUrl && (
+                        <a href={liveUrl} target="_blank" rel="noreferrer" className="inline-link">
+                          <span>Live site</span>
+                          <ExternalLink size={16} strokeWidth={1.5} />
+                        </a>
+                      )}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={`Remove ${project.repo}`}
-                    title="Remove from tracker"
-                    onClick={() => removeTrackedProject(project.repo)}
-                  >
-                    <Trash2 size={16} strokeWidth={1.5} />
-                  </button>
-                </div>
 
-                <div className="project-card-meta">
-                  <span>Updated {formatDateTime(project.updatedAt || project.addedAt)}</span>
-                  <div className="inline-links">
-                    {ghUrl && (
-                      <a href={ghUrl} target="_blank" rel="noreferrer" className="inline-link">
-                        <span>GitHub</span>
-                        <ExternalLink size={16} strokeWidth={1.5} />
-                      </a>
-                    )}
-                    {liveUrl && (
-                      <a href={liveUrl} target="_blank" rel="noreferrer" className="inline-link">
-                        <span>Live site</span>
-                        <ExternalLink size={16} strokeWidth={1.5} />
-                      </a>
-                    )}
+                  <div className="project-card-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => openProjectIn('edit', project.repo, project.vercelProject)}
+                    >
+                      <GitCommitHorizontal size={16} strokeWidth={1.5} />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => openProjectIn('builds', project.repo, project.vercelProject)}
+                    >
+                      <Activity size={16} strokeWidth={1.5} />
+                      <span>Builds</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => openProjectIn('deployments', project.repo, project.vercelProject)}
+                    >
+                      <Rocket size={16} strokeWidth={1.5} />
+                      <span>Deploy</span>
+                    </button>
                   </div>
-                </div>
-
-                <div className="project-card-actions">
-                  <button
-                    type="button"
-                    className="btn-secondary btn-sm"
-                    onClick={() => openProjectIn('edit', project.repo, project.vercelProject)}
-                  >
-                    <GitCommitHorizontal size={16} strokeWidth={1.5} />
-                    <span>Edit</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary btn-sm"
-                    onClick={() => openProjectIn('builds', project.repo, project.vercelProject)}
-                  >
-                    <Activity size={16} strokeWidth={1.5} />
-                    <span>Builds</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary btn-sm"
-                    onClick={() => openProjectIn('deployments', project.repo, project.vercelProject)}
-                  >
-                    <Rocket size={16} strokeWidth={1.5} />
-                    <span>Deploy</span>
-                  </button>
-                </div>
-              </article>
-            )
-          })}
-        </div>
+                </article>
+              )
+            })}
+          </div>
+        </section>
       )}
     </div>
   )
