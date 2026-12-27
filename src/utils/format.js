@@ -66,7 +66,7 @@ export function normalizeFilesList(value) {
 export function extractBuildInfo(data) {
   if (!data || typeof data !== 'object') return null
   const repo = firstValue(data, ['repo', 'repository', 'name', 'github.repo'])
-  const status = firstValue(data, ['workflow_status', 'workflowStatus', 'status', 'state', 'build.status', 'latestRun.status'])
+  const status = firstValue(data, ['workflow_status', 'workflowStatus', 'build_status', 'buildStatus', 'status', 'state', 'build.status', 'latestRun.status'])
   const conclusion = firstValue(data, ['conclusion', 'build_conclusion', 'buildConclusion', 'result', 'build.conclusion', 'latestRun.conclusion'])
   const runUrl = safeUrl(firstValue(data, ['run_url', 'runUrl', 'html_url', 'htmlUrl', 'url', 'build.url', 'latestRun.html_url']))
   const commit = firstValue(data, ['commit', 'commit_sha', 'commitSha', 'sha', 'head_sha', 'repair_commit', 'repairCommit'])

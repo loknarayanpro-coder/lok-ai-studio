@@ -22,6 +22,102 @@ function stripTrackingParams(urlStr) {
   }
 }
 
+async function searchOpenverse(query, limit, signal) {
+  const endpoint =
+    `https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}` +
+    `&page_size=${Math.min(limit * 2, 20)}&size=large&mature=false`
+
+  const res = await fetch(endpoint, {
+    headers: {
+      'User-Agent': 'lok-ai-studio/1.0 (https://lok-ai-studio.vercel.app)',
+      Accept: 'application/json'
+    },
+    signal
+  })
+
+  if (!res.ok) {
+    throw new Error(`Openverse returned HTTP ${res.status}`)
+  }
+
+  const data = await res.json()
+  const results = Array.isArray(data?.results) ? data.results : []
+  const images = []
+
+  for (const item of results) {
+    const imgUrl = item?.url
+    if (typeof imgUrl !== 'string' || !imgUrl.startsWith('https://')) continue
+    const width = Number(item.width || 0)
+    const height = Number(item.height || 0)
+    if (width && width < 500) continue
+
+    images.push({
+      id: `ov-${item.id}`,
+      title: String(item.title || query).slice(0, 120),
+      url: stripTrackingParams(imgUrl),
+      width: width || 1200,
+      height: height || 800,
+      source: item.source || item.provider || 'Openverse',
+      attributionUrl: stripTrackingParams(item.foreign_landing_url || '')
+    })
+
+    if (images.length >= limit) break
+  }
+
+  return images
+}
+
+async function searchWikimedia(query, limit, signal) {
+  const endpoint =
+    `https://commons.wikimedia.org/w/api.php?action=query&generator=search` +
+    `&gsrsearch=${encodeURIComponent(query)}` +
+    `&gsrnamespace=6&gsrlimit=${Math.min(limit * 3, 24)}` +
+    `&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1200&format=json`
+
+  const res = await fetch(endpoint, {
+    headers: {
+      'User-Agent': 'lok-ai-studio/1.0 (https://lok-ai-studio.vercel.app)',
+      Accept: 'application/json'
+    },
+    signal
+  })
+
+  if (!res.ok) {
+    throw new Error(`Wikimedia returned HTTP ${res.status}`)
+  }
+
+  const data = await res.json()
+  const pages = Object.values(data?.query?.pages || {})
+  const images = []
+
+  for (const page of pages) {
+    const info = Array.isArray(page?.imageinfo) ? page.imageinfo[0] : null
+    if (!info) continue
+    const mime = String(info.mime || '').toLowerCase()
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) continue
+    const width = Number(info.width || 0)
+    const height = Number(info.height || 0)
+    if (width < 500 || height < 300) continue
+
+    const candidateUrl = stripTrackingParams(info.thumburl || info.url)
+    if (!candidateUrl || !candidateUrl.startsWith('https://')) continue
+
+    const title = String(page.title || 'Photo').replace(/^File:/i, '').replace(/\.[^.]+$/, '')
+    images.push({
+      id: `wm-${page.pageid}`,
+      title,
+      url: candidateUrl,
+      width: Number(info.thumbwidth || width),
+      height: Number(info.thumbheight || height),
+      source: 'Wikimedia Commons',
+      attributionUrl: stripTrackingParams(info.descriptionurl || '')
+    })
+
+    if (images.length >= limit) break
+  }
+
+  return images
+}
+
 async function handleStockImageSearch(url) {
   const rawQuery = (url.searchParams.get('q') || '').trim().slice(0, 100)
   const limitRaw = Number(url.searchParams.get('limit') || 6)
@@ -31,56 +127,29 @@ async function handleStockImageSearch(url) {
     return jsonResponse({ error: 'Search query (?q=...) is required.' }, 400)
   }
 
-  const endpoint =
-    `https://commons.wikimedia.org/w/api.php?action=query&generator=search` +
-    `&gsrsearch=${encodeURIComponent(rawQuery)}` +
-    `&gsrnamespace=6&gsrlimit=${Math.min(limit * 3, 24)}` +
-    `&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1200&format=json`
-
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 10000)
+  const timer = setTimeout(() => controller.abort(), 14000)
 
   try {
-    const res = await fetch(endpoint, {
-      headers: {
-        'User-Agent': 'lok-ai-studio/1.0 (https://lok-ai-studio.vercel.app)',
-        Accept: 'application/json'
-      },
-      signal: controller.signal
-    })
+    let images = []
+    let lastError = null
 
-    if (!res.ok) {
-      return jsonResponse({ error: 'Image search provider returned an error.', status: res.status }, 502)
+    try {
+      images = await searchOpenverse(rawQuery, limit, controller.signal)
+    } catch (err) {
+      lastError = err
     }
 
-    const data = await res.json()
-    const pages = Object.values(data?.query?.pages || {})
-    const images = []
+    if (images.length === 0) {
+      try {
+        images = await searchWikimedia(rawQuery, limit, controller.signal)
+      } catch (err) {
+        lastError = lastError || err
+      }
+    }
 
-    for (const page of pages) {
-      const info = Array.isArray(page?.imageinfo) ? page.imageinfo[0] : null
-      if (!info) continue
-      const mime = String(info.mime || '').toLowerCase()
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) continue
-      const width = Number(info.width || 0)
-      const height = Number(info.height || 0)
-      if (width < 600 || height < 360) continue
-
-      const candidateUrl = stripTrackingParams(info.thumburl || info.url)
-      if (!candidateUrl || !candidateUrl.startsWith('https://')) continue
-
-      const title = String(page.title || 'Photo').replace(/^File:/i, '').replace(/\.[^.]+$/, '')
-      images.push({
-        id: `wm-${page.pageid}`,
-        title,
-        url: candidateUrl,
-        width: Number(info.thumbwidth || width),
-        height: Number(info.thumbheight || height),
-        source: 'Wikimedia Commons',
-        attributionUrl: stripTrackingParams(info.descriptionurl || '')
-      })
-
-      if (images.length >= limit) break
+    if (images.length === 0 && lastError) {
+      return jsonResponse({ error: `Image search failed: ${lastError.message}`, images: [] }, 502)
     }
 
     return jsonResponse({ query: rawQuery, images })
