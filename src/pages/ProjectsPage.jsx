@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Activity,
   AlertCircle,
@@ -551,7 +552,7 @@ export default function ProjectsPage() {
           </div>
         </section>
       )}
-      {deleteTarget && (
+      {deleteTarget && createPortal(
         <div className="modal-backdrop" role="presentation" onClick={closeDeleteModal}>
           <div className="modal" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
             <h2 className="modal-title">
@@ -694,7 +695,8 @@ export default function ProjectsPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

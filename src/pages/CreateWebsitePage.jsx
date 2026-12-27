@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Activity,
   AlertCircle,
@@ -1360,7 +1361,7 @@ export default function CreateWebsitePage() {
       </div>
 
       {/* Confirm New Project Dialog */}
-      {confirmReset && (
+      {confirmReset && createPortal(
         <div className="modal-backdrop" role="presentation" onClick={() => setConfirmReset(false)}>
           <div className="modal" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
             <h2 className="modal-title">Start a new project?</h2>
@@ -1387,7 +1388,8 @@ export default function CreateWebsitePage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )
