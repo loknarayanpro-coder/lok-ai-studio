@@ -1322,11 +1322,17 @@ code {
   gap: 16px;
 }
 
+.project-card {
+  min-width: 0;
+  overflow: hidden;
+}
+
 .project-card-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
 }
 
 .project-card-title-group {
@@ -1334,6 +1340,7 @@ code {
   align-items: center;
   gap: 12px;
   min-width: 0;
+  flex: 1;
 }
 
 .project-icon {
@@ -1359,6 +1366,8 @@ code {
 .project-meta {
   font-size: 12px;
   color: var(--text-muted);
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 .project-card-meta {

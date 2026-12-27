@@ -280,6 +280,8 @@ export default function ProjectsPage() {
         <div className="search-field">
           <Search size={16} strokeWidth={1.5} className="search-icon" aria-hidden="true" />
           <input
+            id="repo-filter"
+            name="repoFilter"
             type="search"
             className="input search-input"
             value={searchQuery}
