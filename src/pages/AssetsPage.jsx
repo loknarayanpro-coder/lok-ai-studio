@@ -844,8 +844,14 @@ export default function AssetsPage() {
                 const imgTag = `<img src="${img.url}" alt="${escAlt}" loading="lazy" />`
                 return (
                   <article className="panel asset-card" key={img.id || img.url}>
-                    <div className="asset-preview">
-                      <img src={img.url} alt={img.title || 'Stock photo'} loading="lazy" />
+                    <div className="asset-preview is-cover">
+                      <img
+                        src={img.url}
+                        alt={img.title || 'Stock photo'}
+                        width={img.width || 600}
+                        height={img.height || 400}
+                        loading="lazy"
+                      />
                     </div>
                     <div className="asset-body">
                       <div className="asset-head">
