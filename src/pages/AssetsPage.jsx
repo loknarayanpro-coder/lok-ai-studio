@@ -83,6 +83,49 @@ export default function AssetsPage() {
     if (selectedRepo) setProjectKey(selectedRepo)
   }, [selectedRepo])
 
+  const [remoteAssetsLoading, setRemoteAssetsLoading] = useState(false)
+
+  useEffect(() => {
+    if (!projectKey || projectKey === 'global') return
+    const controller = new AbortController()
+    setRemoteAssetsLoading(true)
+    api.getAssets(projectKey, controller.signal)
+      .then(data => {
+        const list = Array.isArray(data?.assets) ? data.assets : []
+        for (const item of list) {
+          const filename = item.filename || item.name
+          if (!filename) continue
+          upsertStagedAsset({
+            id: `${projectKey}:gh:${filename}`,
+            projectKey,
+            filename,
+            repoPath: item.repoPath || `/assets/${filename}`,
+            gitPath: item.path || `public/assets/${filename}`,
+            role: 'general',
+            sizeBytes: item.sizeBytes ?? item.size ?? 0,
+            alt: filename.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '),
+            dataUrl: item.downloadUrl || item.download_url || '',
+            warnings: [],
+            status: 'committed',
+            sha: item.sha || '',
+            htmlUrl: item.htmlUrl || item.html_url || '',
+            updatedAt: new Date().toISOString()
+          })
+        }
+        setWorkerMissing(false)
+      })
+      .catch(err => {
+        if (err?.code === 'ABORTED') return
+        if (err?.status === 501 || err?.code === 'ASSETS_ENDPOINT_MISSING') {
+          setWorkerMissing(true)
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRemoteAssetsLoading(false)
+      })
+    return () => controller.abort()
+  }, [projectKey, upsertStagedAsset])
+
   const projectAssets = stagedAssets.filter(a => a.projectKey === projectKey)
   const projectVideos = stagedVideos.filter(v => v.projectKey === projectKey)
 
@@ -408,7 +451,14 @@ export default function AssetsPage() {
             </div>
           )}
 
-          {projectAssets.length === 0 ? (
+          {remoteAssetsLoading && (
+            <div className="panel loading-panel" role="status" aria-live="polite">
+              <RefreshCw size={16} strokeWidth={1.5} className="is-spinning" />
+              <span>Syncing existing assets from GitHub…</span>
+            </div>
+          )}
+
+          {projectAssets.length === 0 && !remoteAssetsLoading ? (
             <EmptyState
               icon={ImageIcon}
               title="No assets for this project"

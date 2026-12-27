@@ -1,6 +1,5 @@
 import {
   CheckCircle2,
-  Lock,
   LogOut,
   RefreshCw,
   ShieldCheck,
@@ -25,7 +24,10 @@ const CAPABILITY_ROWS = [
   { key: 'editing_enabled', label: 'Project editing (/update-project)' },
   { key: 'build_status_enabled', label: 'Build monitor (/status)' },
   { key: 'automatic_repair_enabled', label: 'Automatic repair flow' },
-  { key: 'deployment_status_enabled', label: 'Deployment status (/deployment-status)' }
+  { key: 'deployment_status_enabled', label: 'Deployment status (/deployment-status)' },
+  { key: 'repository_listing_enabled', label: 'Repository listing (/repos)' },
+  { key: 'asset_library_enabled', label: 'Asset library (/assets)' },
+  { key: 'video_embed_support', label: 'Video embed support' }
 ]
 
 export default function SettingsPage() {
