@@ -337,7 +337,7 @@ export default function ProjectsPage() {
                 <button
                   type="button"
                   className="btn-secondary btn-sm"
-                  onClick={() => openProjectIn('edit', repo.name, repo.name)}
+                  onClick={() => openProjectIn('edit', repo.fullName || repo.name, repo.name)}
                 >
                   <GitCommitHorizontal size={16} strokeWidth={1.5} />
                   <span>Edit</span>

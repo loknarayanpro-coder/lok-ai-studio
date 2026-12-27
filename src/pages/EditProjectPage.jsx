@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Activity,
   AlertCircle,
@@ -6,7 +6,6 @@ import {
   ExternalLink,
   FileCode2,
   GitCommitHorizontal,
-  Lock,
   Rocket
 } from 'lucide-react'
 import { api } from '../services/api.js'
@@ -20,9 +19,6 @@ export default function EditProjectPage() {
     trackedProjects,
     selectedRepo,
     setSelectedRepo,
-    isAuthenticated,
-    adminKeyConfigured,
-    setAuthModalOpen,
     openProjectIn,
     lastEditResult,
     setLastEditResult,
@@ -30,40 +26,60 @@ export default function EditProjectPage() {
   } = useStudio()
 
   const [repo, setRepo] = useState(selectedRepo || '')
-  const [instruction, setInstruction] = useState('')
+  const [prompt, setPrompt] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [errorData, setErrorData] = useState(null)
+
+  useEffect(() => {
+    if (selectedRepo) {
+      setRepo(selectedRepo)
+    }
+  }, [selectedRepo])
+
+  const trimmedRepo = normalizeSlug(repo)
+  const trimmedPrompt = prompt.trim()
 
   async function handleSubmit(e) {
     e.preventDefault()
-    const cleanRepo = normalizeSlug(repo)
-    if (!cleanRepo || !instruction.trim() || submitting) return
+    if (submitting) return
 
-    if (!isAuthenticated) {
-      setAuthModalOpen(true)
+    if (!trimmedRepo) {
+      setError('Enter a target GitHub repository (for example: loknarayanpro-coder/nova-studio-landing).')
+      setErrorData(null)
+      return
+    }
+    if (!trimmedPrompt) {
+      setError('Enter a non-empty update prompt describing the changes to make.')
+      setErrorData(null)
       return
     }
 
     setSubmitting(true)
     setError('')
-    setSelectedRepo(cleanRepo)
+    setErrorData(null)
+    setSelectedRepo(trimmedRepo)
 
     try {
       const data = await api.updateProject({
-        repo: cleanRepo,
-        instruction: instruction.trim()
+        repo: trimmedRepo,
+        prompt: trimmedPrompt
       })
       setLastEditResult({
-        repo: cleanRepo,
-        instruction: instruction.trim(),
+        repo: trimmedRepo,
+        prompt: trimmedPrompt,
         data,
         requestedAt: new Date().toISOString()
       })
-      notify(`Edit submitted for ${cleanRepo}.`, 'success', 'Project updated')
+      notify(`Edit submitted for ${trimmedRepo}.`, 'success', 'Project updated')
     } catch (err) {
-      setError(err.message || 'Project update failed.')
-      if (err.code === 'AUTH_REQUIRED') setAuthModalOpen(true)
-      notify(err.message || 'Update failed.', 'error', 'Update error')
+      const backendMsg =
+        (err.data && typeof err.data === 'object' && (err.data.error || err.data.message || err.data.details)) ||
+        err.message ||
+        'Project update failed.'
+      setError(typeof backendMsg === 'string' ? backendMsg : JSON.stringify(backendMsg))
+      setErrorData(err.data || null)
+      notify(typeof backendMsg === 'string' ? backendMsg : 'Update failed.', 'error', 'Update error')
     } finally {
       setSubmitting(false)
     }
@@ -86,31 +102,12 @@ export default function EditProjectPage() {
             Apply AI edits to an existing GitHub repository via <code>POST /update-project</code> without creating a new repository.
           </p>
         </div>
-        <StatusBadge
-          tone={isAuthenticated ? 'success' : 'warning'}
-          label={isAuthenticated ? 'Admin unlocked' : 'Admin lock active'}
-          mono
-        />
+        <StatusBadge tone="muted" label="repo + prompt" mono />
       </div>
 
-      {!isAuthenticated && (
-        <div className="alert is-warning">
-          <Lock size={16} strokeWidth={1.5} />
-          <div className="alert-body">
-            <strong>{adminKeyConfigured ? 'Admin session required' : 'LOK_ADMIN_KEY not configured on Vercel'}</strong>
-            <p>
-              Editing repositories commits directly to GitHub and requires a verified server-side admin session.
-            </p>
-          </div>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => setAuthModalOpen(true)}>
-            {adminKeyConfigured ? 'Unlock admin' : 'Setup details'}
-          </button>
-        </div>
-      )}
-
-      <form className="panel" onSubmit={handleSubmit}>
+      <form className="panel" onSubmit={handleSubmit} noValidate>
         <div className="panel-header">
-          <h2 className="panel-title">Edit instruction</h2>
+          <h2 className="panel-title">Update instruction</h2>
           <span className="meta-chip is-mono">POST /api/update-project</span>
         </div>
 
@@ -123,7 +120,7 @@ export default function EditProjectPage() {
             list="tracked-repos-list"
             value={repo}
             onChange={e => setRepo(e.target.value)}
-            placeholder="owner/repo or repo-name"
+            placeholder="loknarayanpro-coder/nova-studio-landing"
             required
           />
           <datalist id="tracked-repos-list">
@@ -134,30 +131,37 @@ export default function EditProjectPage() {
         </div>
 
         <div className="field">
-          <label htmlFor="edit-instruction" className="field-label">What should change</label>
+          <label htmlFor="edit-prompt" className="field-label">Update prompt</label>
           <textarea
-            id="edit-instruction"
+            id="edit-prompt"
             className="textarea"
             rows={4}
-            value={instruction}
-            onChange={e => setInstruction(e.target.value)}
+            value={prompt}
+            onChange={e => setPrompt(e.target.value)}
             placeholder="Example: Change my portfolio into a matte black and red theme and improve mobile navigation"
             required
           />
         </div>
 
         {error && (
-          <div className="alert is-danger">
+          <div className="alert is-danger" role="alert">
             <AlertCircle size={16} strokeWidth={1.5} />
-            <span>{error}</span>
+            <div className="alert-body">
+              <strong>Update failed</strong>
+              <p>{error}</p>
+            </div>
           </div>
+        )}
+
+        {errorData && (
+          <JsonInspector data={errorData} title="Backend error response" defaultOpen />
         )}
 
         <div className="panel-actions">
           <button
             type="submit"
             className="btn-primary"
-            disabled={!repo.trim() || !instruction.trim() || submitting}
+            disabled={!trimmedRepo || !trimmedPrompt || submitting}
           >
             <GitCommitHorizontal size={16} strokeWidth={1.5} />
             <span>{submitting ? 'Applying edits via backend' : 'Apply changes'}</span>

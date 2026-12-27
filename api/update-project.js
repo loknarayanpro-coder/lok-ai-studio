@@ -1,4 +1,4 @@
-import { forwardToWorker, jsonResponse, requireAdminAccess } from './_lib/proxy.js'
+import { forwardToWorker, isValidRepoName, jsonResponse, requireAdminAccess } from './_lib/proxy.js'
 
 export const maxDuration = 300
 
@@ -18,17 +18,24 @@ export async function POST(request) {
   }
 
   const repo = typeof body.repo === 'string' ? body.repo.trim() : ''
-  const instruction = typeof body.instruction === 'string' ? body.instruction.trim() : ''
-  if (!repo) {
-    return jsonResponse({ error: 'Repository name is required.' }, 400)
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+
+  if (!repo || !isValidRepoName(repo)) {
+    return jsonResponse(
+      { error: 'A valid repository name is required (for example: owner/repo-name).' },
+      400
+    )
   }
-  if (!instruction) {
-    return jsonResponse({ error: 'Edit instruction is required.' }, 400)
+  if (!prompt) {
+    return jsonResponse(
+      { error: 'A non-empty update prompt is required.' },
+      400
+    )
   }
 
   return forwardToWorker('/update-project', {
     method: 'POST',
-    body: { ...body, repo, instruction },
+    body: { repo, prompt },
     includeAdminKey: true,
     timeoutMs: 180000
   })
