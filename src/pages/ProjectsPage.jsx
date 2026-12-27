@@ -160,7 +160,7 @@ export default function ProjectsPage() {
     setDeleting(true)
     setDeleteError('')
     try {
-      await api.deleteRepo(deleteTarget.fullName || deleteTarget.repo, {
+      const resp = await api.deleteRepo(deleteTarget.fullName || deleteTarget.repo, {
         target: deleteScope,
         project: deleteScope === 'github' ? '' : projectName
       })
@@ -171,13 +171,17 @@ export default function ProjectsPage() {
         removeTrackedProject(deleteTarget.repo)
       }
 
-      const scopeLabel =
-        deleteScope === 'both'
+      const parts = []
+      if (resp?.results?.github) parts.push(`GitHub: ${resp.results.github}`)
+      if (resp?.results?.vercel) parts.push(`Vercel: ${resp.results.vercel}`)
+      const summary = parts.length > 0
+        ? parts.join(' · ')
+        : deleteScope === 'both'
           ? 'GitHub and Vercel'
           : deleteScope === 'github'
             ? 'GitHub'
             : 'Vercel'
-      notify(`Deleted ${deleteTarget.repo} from ${scopeLabel}.`, 'success', 'Project deleted')
+      notify(`Processed ${deleteTarget.repo} (${summary}).`, 'success', 'Delete complete')
       closeDeleteModal()
     } catch (err) {
       if (err.status === 501 || err.code === 'DELETE_REPO_ENDPOINT_MISSING') {

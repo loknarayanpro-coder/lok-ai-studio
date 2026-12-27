@@ -58,7 +58,7 @@ export async function DELETE(request) {
     timeoutMs: 30000
   })
 
-  if (res.status === 404 || res.status === 405) {
+  if (res.status === 405) {
     return jsonResponse(
       {
         error: 'Your Cloudflare Worker does not yet implement DELETE /repos (with target=github|vercel|both). Add the route to your Worker or delete directly in GitHub/Vercel settings.',
@@ -66,6 +66,21 @@ export async function DELETE(request) {
       },
       501
     )
+  }
+
+  if (res.status === 404) {
+    const clone = res.clone()
+    const payload = await clone.json().catch(() => null)
+    const errText = String(payload?.error || '').toLowerCase()
+    if (errText.includes('endpoint not found')) {
+      return jsonResponse(
+        {
+          error: 'Your Cloudflare Worker does not yet implement DELETE /repos (with target=github|vercel|both). Add the route to your Worker or delete directly in GitHub/Vercel settings.',
+          code: 'DELETE_REPO_ENDPOINT_MISSING'
+        },
+        501
+      )
+    }
   }
 
   return res

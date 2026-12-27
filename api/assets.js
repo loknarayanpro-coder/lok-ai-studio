@@ -197,7 +197,7 @@ function sanitizeSvgServer(raw) {
 
 async function callAssetsWorker(path, options) {
   const res = await forwardToWorker(path, options)
-  if (res.status === 404 || res.status === 405) {
+  if (res.status === 405) {
     return jsonResponse(
       {
         error: 'The Cloudflare Worker does not yet implement the /assets endpoint for committing files to public/assets in GitHub.',
@@ -205,6 +205,20 @@ async function callAssetsWorker(path, options) {
       },
       501
     )
+  }
+  if (res.status === 404) {
+    const clone = res.clone()
+    const payload = await clone.json().catch(() => null)
+    const errText = String(payload?.error || '').toLowerCase()
+    if (errText.includes('endpoint not found')) {
+      return jsonResponse(
+        {
+          error: 'The Cloudflare Worker does not yet implement the /assets endpoint for committing files to public/assets in GitHub.',
+          code: 'ASSETS_ENDPOINT_MISSING'
+        },
+        501
+      )
+    }
   }
   return res
 }
