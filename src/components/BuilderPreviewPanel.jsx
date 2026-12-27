@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   AlertCircle,
+  Download,
   ExternalLink,
   GitCommitHorizontal,
   Monitor,
@@ -53,6 +54,23 @@ export default function BuilderPreviewPanel({ deployedUrl, deployedRepo, onEdite
     } finally {
       setEditing(false)
     }
+  }
+
+  function handleDownloadHtml() {
+    const slug = (builderDraft.name || 'website')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'website'
+    const blob = new Blob([blueprintHtml], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${slug}.html`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+    notify(`Downloaded ${slug}.html`, 'success')
   }
 
   return (
@@ -145,7 +163,15 @@ export default function BuilderPreviewPanel({ deployedUrl, deployedRepo, onEdite
               </a>
             </>
           ) : (
-            <StatusBadge tone="muted" label={builderDraft.framework} mono />
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              title="Download standalone HTML blueprint"
+              onClick={handleDownloadHtml}
+            >
+              <Download size={14} strokeWidth={1.5} />
+              <span>Export HTML</span>
+            </button>
           )}
         </div>
       </div>

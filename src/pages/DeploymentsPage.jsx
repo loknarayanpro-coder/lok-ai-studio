@@ -1,8 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   AlertCircle,
   ExternalLink,
-  Lock,
   Pause,
   Play,
   RefreshCw,
@@ -21,9 +20,6 @@ export default function DeploymentsPage() {
     trackedProjects,
     selectedVercelProject,
     setSelectedVercelProject,
-    isAuthenticated,
-    adminKeyConfigured,
-    setAuthModalOpen,
     lastDeploymentResult,
     setLastDeploymentResult,
     notify
@@ -34,13 +30,16 @@ export default function DeploymentsPage() {
   const [polling, setPolling] = useState(false)
   const [error, setError] = useState('')
 
+  useEffect(() => {
+    if (selectedVercelProject) {
+      setProject(selectedVercelProject)
+      setError('')
+    }
+  }, [selectedVercelProject])
+
   const fetchDeployment = useCallback(async (targetProject) => {
     const clean = (targetProject ?? project).trim()
     if (!clean) return
-    if (!isAuthenticated) {
-      setAuthModalOpen(true)
-      return
-    }
     setLoading(true)
     setError('')
     setSelectedVercelProject(clean)
@@ -60,15 +59,14 @@ export default function DeploymentsPage() {
     } catch (err) {
       setError(err.message || 'Unable to fetch deployment status.')
       setPolling(false)
-      if (err.code === 'AUTH_REQUIRED') setAuthModalOpen(true)
       notify(err.message || 'Deployment check failed.', 'error')
     } finally {
       setLoading(false)
     }
-  }, [project, isAuthenticated, setAuthModalOpen, setSelectedVercelProject, setLastDeploymentResult, notify])
+  }, [project, setSelectedVercelProject, setLastDeploymentResult, notify])
 
   usePolling(() => fetchDeployment(project), {
-    enabled: polling && Boolean(project.trim()) && isAuthenticated,
+    enabled: polling && Boolean(project.trim()),
     intervalMs: 8000
   })
 
@@ -103,21 +101,6 @@ export default function DeploymentsPage() {
         />
       </div>
 
-      {!isAuthenticated && (
-        <div className="alert is-warning">
-          <Lock size={16} strokeWidth={1.5} />
-          <div className="alert-body">
-            <strong>{adminKeyConfigured ? 'Admin session required' : 'LOK_ADMIN_KEY not configured on Vercel'}</strong>
-            <p>
-              <code>GET /deployment-status</code> requires a valid server-side admin session.
-            </p>
-          </div>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => setAuthModalOpen(true)}>
-            {adminKeyConfigured ? 'Unlock admin' : 'Setup details'}
-          </button>
-        </div>
-      )}
-
       <form className="panel" onSubmit={handleSubmit}>
         <div className="form-inline">
           <div className="field flex-1">
@@ -146,12 +129,12 @@ export default function DeploymentsPage() {
               disabled={!project.trim() || loading}
             >
               <RefreshCw size={16} strokeWidth={1.5} className={loading ? 'is-spinning' : ''} />
-              <span>{loading ? 'Checking' : 'Refresh deployment'}</span>
+              <span>{loading ? 'Checking' : 'Refresh'}</span>
             </button>
             <button
               type="button"
               className="btn-secondary"
-              disabled={!project.trim() || !isAuthenticated}
+              disabled={!project.trim()}
               onClick={() => setPolling(prev => !prev)}
             >
               {polling ? <Pause size={16} strokeWidth={1.5} /> : <Play size={16} strokeWidth={1.5} />}
@@ -163,7 +146,19 @@ export default function DeploymentsPage() {
         {error && (
           <div className="alert is-danger mt-12">
             <AlertCircle size={16} strokeWidth={1.5} />
-            <span>{error}</span>
+            <div className="alert-body">
+              <p>{error}</p>
+              {error.toLowerCase().includes('404') && (
+                <p className="mt-12">
+                  No Vercel project with this exact name exists on your account. GitHub repository names sometimes differ from Vercel project names — check{' '}
+                  <a href="https://vercel.com/dashboard" target="_blank" rel="noreferrer" className="inline-link">
+                    <span>Vercel Dashboard</span>
+                    <ExternalLink size={12} strokeWidth={1.5} />
+                  </a>
+                  {' '}and enter the matching project name.
+                </p>
+              )}
+            </div>
           </div>
         )}
       </form>

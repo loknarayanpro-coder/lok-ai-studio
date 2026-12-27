@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Activity,
@@ -98,12 +98,36 @@ export default function CreateWebsitePage() {
 
   // Generation & verification state
   const [genStatus, setGenStatus] = useState('idle') // idle | running | succeeded | failed
+  const [genElapsed, setGenElapsed] = useState(0)
   const [genError, setGenError] = useState('')
   const [genErrorData, setGenErrorData] = useState(null)
   const [buildCheck, setBuildCheck] = useState(null)
   const [deployCheck, setDeployCheck] = useState(null)
   const [qaCheck, setQaCheck] = useState(null)
   const [checkingKind, setCheckingKind] = useState('')
+  const genAbortRef = useRef(null)
+
+  useEffect(() => {
+    if (genStatus !== 'running') {
+      setGenElapsed(0)
+      return
+    }
+    const started = Date.now()
+    const timer = setInterval(() => {
+      setGenElapsed(Math.floor((Date.now() - started) / 1000))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [genStatus])
+
+  const readinessChecks = useMemo(() => ([
+    { label: 'Website name', ok: Boolean(draft.name.trim()) },
+    { label: 'Purpose & description', ok: Boolean(draft.purpose.trim() || draft.description.trim()) },
+    { label: 'Pages & sections', ok: draft.pages.length >= 2 && draft.pages[0]?.sections?.length >= 3 },
+    { label: 'Design palette selected', ok: Boolean(draft.designStyle && draft.colors?.accent) },
+    { label: 'Images or media attached', ok: draft.images.length > 0 || draft.videos.length > 0 },
+    { label: 'Features configured', ok: draft.features.length >= 2 }
+  ]), [draft])
+  const readinessScore = readinessChecks.filter(c => c.ok).length
 
   const activeType = useMemo(
     () => WEBSITE_TYPES.find(t => t.id === draft.websiteType) || WEBSITE_TYPES[0],
@@ -414,8 +438,11 @@ export default function CreateWebsitePage() {
       payload.repoName = slug
     }
 
+    const controller = new AbortController()
+    genAbortRef.current = controller
+
     try {
-      const data = await api.generateWebsite(payload)
+      const data = await api.generateWebsite(payload, controller.signal)
       setLastGenerationResult({ data, requestedAt: new Date().toISOString(), prompt: compiledPrompt })
       setGenStatus('succeeded')
 
@@ -435,10 +462,18 @@ export default function CreateWebsitePage() {
 
       notify('Backend completed website generation.', 'success', 'Generated')
     } catch (err) {
+      if (err?.code === 'ABORTED') {
+        setGenStatus('idle')
+        setGenError('Generation request cancelled.')
+        notify('Generation cancelled.', 'info')
+        return
+      }
       setGenStatus('failed')
       setGenError(err.message || 'Website generation failed.')
       setGenErrorData(err.data || null)
       notify(err.message || 'Generation failed.', 'error')
+    } finally {
+      genAbortRef.current = null
     }
   }
 
@@ -1115,9 +1150,25 @@ export default function CreateWebsitePage() {
 
           {step === 7 && (
             <div className="wizard-panel">
-              <div className="wizard-head">
-                <h2>Review your project</h2>
-                <p>Click any step to edit without losing entered information.</p>
+              <div className="wizard-head-row">
+                <div className="wizard-head">
+                  <h2>Review your project</h2>
+                  <p>Click any step to edit without losing entered information.</p>
+                </div>
+                <StatusBadge
+                  tone={readinessScore >= 5 ? 'success' : 'warning'}
+                  label={`Readiness ${readinessScore}/${readinessChecks.length}`}
+                  mono
+                />
+              </div>
+
+              <div className="readiness-row">
+                {readinessChecks.map(item => (
+                  <span className={`readiness-chip ${item.ok ? 'is-ok' : ''}`} key={item.label}>
+                    {item.ok ? <Check size={12} strokeWidth={2} /> : <AlertCircle size={12} strokeWidth={1.5} />}
+                    <span>{item.label}</span>
+                  </span>
+                ))}
               </div>
 
               <div className="kv-grid">
@@ -1189,12 +1240,29 @@ export default function CreateWebsitePage() {
               <div className="wizard-head-row">
                 <div className="wizard-head">
                   <h2>Generate & publish</h2>
-                  <p>Real backend execution via <code>POST /api/generate</code>. Stages update strictly from verified backend responses.</p>
+                  <p>Real backend execution via <code>POST /api/generate</code>. Generating code, creating the GitHub repo, and linking Vercel typically takes 30–120 seconds.</p>
                 </div>
-                <button type="button" className="btn-primary" disabled={genStatus === 'running'} onClick={handleGenerate}>
-                  <Globe size={16} strokeWidth={1.5} />
-                  <span>{genStatus === 'running' ? 'Generating…' : genStatus === 'succeeded' ? 'Regenerate' : 'Generate now'}</span>
-                </button>
+                <div className="button-row">
+                  {genStatus === 'running' && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => genAbortRef.current?.abort()}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                  <button type="button" className="btn-primary" disabled={genStatus === 'running'} onClick={handleGenerate}>
+                    <Globe size={16} strokeWidth={1.5} />
+                    <span>
+                      {genStatus === 'running'
+                        ? `Generating (${genElapsed}s)`
+                        : genStatus === 'succeeded'
+                          ? 'Regenerate'
+                          : 'Generate now'}
+                    </span>
+                  </button>
+                </div>
               </div>
 
               <ul className="stage-list stage-grid">
@@ -1344,7 +1412,7 @@ export default function CreateWebsitePage() {
                 onClick={handleGenerate}
               >
                 <Globe size={16} strokeWidth={1.5} />
-                <span>{genStatus === 'running' ? 'Generating…' : 'Generate'}</span>
+                <span>{genStatus === 'running' ? `Generating (${genElapsed}s)` : 'Generate'}</span>
               </button>
             )}
           </div>

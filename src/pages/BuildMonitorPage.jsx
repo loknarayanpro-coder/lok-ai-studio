@@ -1,9 +1,8 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Activity,
   AlertCircle,
   ExternalLink,
-  Lock,
   Pause,
   Play,
   RefreshCw,
@@ -22,9 +21,6 @@ export default function BuildMonitorPage() {
     trackedProjects,
     selectedRepo,
     setSelectedRepo,
-    isAuthenticated,
-    adminKeyConfigured,
-    setAuthModalOpen,
     lastBuildResult,
     setLastBuildResult,
     openProjectIn,
@@ -36,13 +32,16 @@ export default function BuildMonitorPage() {
   const [polling, setPolling] = useState(false)
   const [error, setError] = useState('')
 
+  useEffect(() => {
+    if (selectedRepo) {
+      setRepo(selectedRepo)
+      setError('')
+    }
+  }, [selectedRepo])
+
   const fetchStatus = useCallback(async (targetRepo) => {
     const clean = normalizeSlug(targetRepo ?? repo)
     if (!clean) return
-    if (!isAuthenticated) {
-      setAuthModalOpen(true)
-      return
-    }
     setLoading(true)
     setError('')
     setSelectedRepo(clean)
@@ -62,15 +61,14 @@ export default function BuildMonitorPage() {
     } catch (err) {
       setError(err.message || 'Unable to fetch build status.')
       setPolling(false)
-      if (err.code === 'AUTH_REQUIRED') setAuthModalOpen(true)
       notify(err.message || 'Build status check failed.', 'error')
     } finally {
       setLoading(false)
     }
-  }, [repo, isAuthenticated, setAuthModalOpen, setSelectedRepo, setLastBuildResult, notify])
+  }, [repo, setSelectedRepo, setLastBuildResult, notify])
 
   usePolling(() => fetchStatus(repo), {
-    enabled: polling && Boolean(repo.trim()) && isAuthenticated,
+    enabled: polling && Boolean(repo.trim()),
     intervalMs: 8000
   })
 
@@ -105,21 +103,6 @@ export default function BuildMonitorPage() {
         />
       </div>
 
-      {!isAuthenticated && (
-        <div className="alert is-warning">
-          <Lock size={16} strokeWidth={1.5} />
-          <div className="alert-body">
-            <strong>{adminKeyConfigured ? 'Admin session required' : 'LOK_ADMIN_KEY not configured on Vercel'}</strong>
-            <p>
-              <code>GET /status</code> is protected by <code>X-LOK-ADMIN-KEY</code> on the Cloudflare Worker.
-            </p>
-          </div>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => setAuthModalOpen(true)}>
-            {adminKeyConfigured ? 'Unlock admin' : 'Setup details'}
-          </button>
-        </div>
-      )}
-
       <form className="panel" onSubmit={handleSubmit}>
         <div className="form-inline">
           <div className="field flex-1">
@@ -148,12 +131,12 @@ export default function BuildMonitorPage() {
               disabled={!repo.trim() || loading}
             >
               <RefreshCw size={16} strokeWidth={1.5} className={loading ? 'is-spinning' : ''} />
-              <span>{loading ? 'Checking' : 'Refresh status'}</span>
+              <span>{loading ? 'Checking' : 'Refresh'}</span>
             </button>
             <button
               type="button"
               className="btn-secondary"
-              disabled={!repo.trim() || !isAuthenticated}
+              disabled={!repo.trim()}
               onClick={() => setPolling(prev => !prev)}
             >
               {polling ? <Pause size={16} strokeWidth={1.5} /> : <Play size={16} strokeWidth={1.5} />}

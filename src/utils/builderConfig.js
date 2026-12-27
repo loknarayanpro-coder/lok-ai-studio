@@ -421,6 +421,9 @@ export function buildBlueprintPreviewHtml(draft) {
   const isEditorial = draft.layout === 'editorial'
   const navPages = (draft.pages || []).slice(0, 5)
   const primarySections = draft.pages?.[0]?.sections || ['Hero', 'Overview', 'Features', 'Contact']
+  const galleryImgs = (draft.images || []).filter(i => i !== heroImg && (i.dataUrl || i.url)).slice(0, 4)
+  const firstVideo = (draft.videos || [])[0] || null
+  const hasContactForm = (draft.features || []).includes('contact-form')
 
   return `<!doctype html>
 <html lang="en">
@@ -538,6 +541,37 @@ export function buildBlueprintPreviewHtml(draft) {
       `).join('')}
     </div>
   </section>
+
+  ${galleryImgs.length > 0 ? `
+  <section class="section-band">
+    <div style="font-size:12px;opacity:0.65;margin-bottom:12px">Selected media gallery</div>
+    <div class="section-grid">
+      ${galleryImgs.map(img => `
+        <div class="hero-media" style="aspect-ratio:16/10">
+          <img src="${escHtml(img.dataUrl || img.url)}" alt="${escHtml(img.title || siteName)}" />
+        </div>
+      `).join('')}
+    </div>
+  </section>` : ''}
+
+  ${firstVideo ? `
+  <section class="section-band">
+    <div style="font-size:12px;opacity:0.65;margin-bottom:12px">${escHtml(firstVideo.title || 'Featured video')}</div>
+    <div style="position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;border:1px solid rgba(128,128,128,0.2)">
+      <iframe src="${escHtml(firstVideo.embedUrl)}" title="${escHtml(firstVideo.title || 'Video')}" style="width:100%;height:100%;border:0" allowfullscreen loading="lazy"></iframe>
+    </div>
+  </section>` : ''}
+
+  ${hasContactForm ? `
+  <section class="section-band">
+    <div style="font-size:12px;opacity:0.65;margin-bottom:8px">Get in touch</div>
+    <div class="card" style="max-width:480px;display:flex;flex-direction:column;gap:10px">
+      <div style="font-size:13px;opacity:0.75">Interactive contact form preview</div>
+      <div style="height:36px;border-radius:6px;border:1px solid rgba(128,128,128,0.25);background:${bg};padding:8px 10px;font-size:12px;opacity:0.6">Your email</div>
+      <div style="height:64px;border-radius:6px;border:1px solid rgba(128,128,128,0.25);background:${bg};padding:8px 10px;font-size:12px;opacity:0.6">Message</div>
+      <span class="btn" style="align-self:flex-start">Send message</span>
+    </div>
+  </section>` : ''}
 
   <footer>
     <span>${siteName}</span>

@@ -1,10 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   AlertCircle,
   ExternalLink,
   FileCode2,
   Info,
-  Lock,
   RefreshCw,
   Wrench
 } from 'lucide-react'
@@ -37,9 +36,6 @@ export default function RepairCenterPage() {
     trackedProjects,
     selectedRepo,
     setSelectedRepo,
-    isAuthenticated,
-    adminKeyConfigured,
-    setAuthModalOpen,
     lastBuildResult,
     setLastBuildResult,
     notify
@@ -49,14 +45,17 @@ export default function RepairCenterPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
+  useEffect(() => {
+    if (selectedRepo) {
+      setRepo(selectedRepo)
+      setError('')
+    }
+  }, [selectedRepo])
+
   async function handleCheck(e) {
     e.preventDefault()
     const clean = normalizeSlug(repo)
     if (!clean || loading) return
-    if (!isAuthenticated) {
-      setAuthModalOpen(true)
-      return
-    }
     setLoading(true)
     setError('')
     setSelectedRepo(clean)
@@ -72,7 +71,6 @@ export default function RepairCenterPage() {
       notify(`Checked repair state for ${clean}.`, 'info')
     } catch (err) {
       setError(err.message || 'Unable to check repair status.')
-      if (err.code === 'AUTH_REQUIRED') setAuthModalOpen(true)
       notify(err.message || 'Repair check failed.', 'error')
     } finally {
       setLoading(false)
@@ -109,21 +107,6 @@ export default function RepairCenterPage() {
           </p>
         </div>
       </div>
-
-      {!isAuthenticated && (
-        <div className="alert is-warning">
-          <Lock size={16} strokeWidth={1.5} />
-          <div className="alert-body">
-            <strong>{adminKeyConfigured ? 'Admin session required' : 'LOK_ADMIN_KEY not configured on Vercel'}</strong>
-            <p>
-              Unlock admin access to query <code>GET /status</code> and inspect repair state.
-            </p>
-          </div>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => setAuthModalOpen(true)}>
-            {adminKeyConfigured ? 'Unlock admin' : 'Setup details'}
-          </button>
-        </div>
-      )}
 
       <form className="panel" onSubmit={handleCheck}>
         <div className="form-inline">
