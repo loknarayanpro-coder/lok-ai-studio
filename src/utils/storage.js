@@ -4,6 +4,9 @@
 export const STORAGE_KEYS = {
   chatHistory: 'lok_studio_chat_history',
   trackedProjects: 'lok_studio_tracked_projects',
+  stagedAssets: 'lok_studio_staged_assets',
+  stagedVideos: 'lok_studio_staged_videos',
+  editHistory: 'lok_studio_edit_history',
   theme: 'lok_studio_theme',
   sidebarCollapsed: 'lok_studio_sidebar_collapsed'
 }

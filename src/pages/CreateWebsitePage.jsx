@@ -1,19 +1,26 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Activity,
   AlertCircle,
   CheckCircle2,
   ExternalLink,
+  Eye,
   FileCode2,
   FolderGit2,
   Globe,
-  Lock,
-  Rocket
+  Image as ImageIcon,
+  Rocket,
+  Video
 } from 'lucide-react'
 import { api } from '../services/api.js'
 import { useStudio } from '../context/StudioContext.jsx'
 import JsonInspector from '../components/JsonInspector.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
+import {
+  composeGenerationPrompt,
+  detectWebsiteCategory,
+  WEBSITE_CATEGORIES
+} from '../utils/designIntelligence.js'
 import { firstValue, normalizeFilesList, safeUrl } from '../utils/format.js'
 
 const FRAMEWORKS = [
@@ -23,35 +30,77 @@ const FRAMEWORKS = [
 
 export default function CreateWebsitePage() {
   const {
-    isAuthenticated,
-    adminKeyConfigured,
-    setAuthModalOpen,
     addTrackedProject,
     openProjectIn,
     lastGenerationResult,
     setLastGenerationResult,
+    stagedAssets,
+    stagedVideos,
     notify
   } = useStudio()
 
   const [prompt, setPrompt] = useState('')
   const [projectName, setProjectName] = useState('')
   const [framework, setFramework] = useState('react-vite')
+  const [selectedCategoryId, setSelectedCategoryId] = useState('auto')
+  const [includeDesignSystem, setIncludeDesignSystem] = useState(true)
+  const [showCompiledPrompt, setShowCompiledPrompt] = useState(false)
+  const [selectedAssetIds, setSelectedAssetIds] = useState([])
+  const [selectedVideoIds, setSelectedVideoIds] = useState([])
   const [stage, setStage] = useState('idle') // idle | submitting | succeeded | failed
   const [error, setError] = useState('')
+  const [errorData, setErrorData] = useState(null)
+
+  const detectedCategory = useMemo(() => detectWebsiteCategory(prompt), [prompt])
+  const activeCategory = useMemo(() => {
+    if (selectedCategoryId === 'auto') return detectedCategory
+    return WEBSITE_CATEGORIES.find(c => c.id === selectedCategoryId) || detectedCategory
+  }, [selectedCategoryId, detectedCategory])
+
+  const availableAssets = useMemo(
+    () => stagedAssets.filter(a => a.projectKey === 'global'),
+    [stagedAssets]
+  )
+  const availableVideos = useMemo(
+    () => stagedVideos.filter(v => v.projectKey === 'global'),
+    [stagedVideos]
+  )
+
+  const attachedAssets = useMemo(
+    () => availableAssets.filter(a => selectedAssetIds.includes(a.id)),
+    [availableAssets, selectedAssetIds]
+  )
+  const attachedVideos = useMemo(
+    () => availableVideos.filter(v => selectedVideoIds.includes(v.id)),
+    [availableVideos, selectedVideoIds]
+  )
+
+  const compiledPrompt = useMemo(
+    () =>
+      composeGenerationPrompt({
+        userPrompt: prompt,
+        category: activeCategory,
+        framework,
+        includeDesignSystem,
+        attachedAssets,
+        attachedVideos
+      }),
+    [prompt, activeCategory, framework, includeDesignSystem, attachedAssets, attachedVideos]
+  )
+
+  function toggleId(setter, id) {
+    setter(prev => (prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]))
+  }
 
   async function handleSubmit(e) {
     e.preventDefault()
     if (!prompt.trim() || stage === 'submitting') return
 
-    if (!isAuthenticated) {
-      setAuthModalOpen(true)
-      return
-    }
-
     setStage('submitting')
     setError('')
+    setErrorData(null)
 
-    const payload = { prompt: prompt.trim(), framework }
+    const payload = { prompt: compiledPrompt, framework }
     if (projectName.trim()) {
       payload.projectName = projectName.trim()
       payload.repoName = projectName.trim()
@@ -59,7 +108,12 @@ export default function CreateWebsitePage() {
 
     try {
       const data = await api.generateWebsite(payload)
-      setLastGenerationResult({ data, requestedAt: new Date().toISOString(), prompt: prompt.trim() })
+      setLastGenerationResult({
+        data,
+        requestedAt: new Date().toISOString(),
+        prompt: prompt.trim(),
+        category: activeCategory.label
+      })
       setStage('succeeded')
 
       const repo = firstValue(data, ['repo', 'repository', 'repoName', 'repo_name', 'github.repo', 'name'])
@@ -80,9 +134,7 @@ export default function CreateWebsitePage() {
     } catch (err) {
       setStage('failed')
       setError(err.message || 'Generation request failed.')
-      if (err.code === 'AUTH_REQUIRED') {
-        setAuthModalOpen(true)
-      }
+      setErrorData(err.data || null)
       notify(err.message || 'Generation failed.', 'error', 'Generation error')
     }
   }
@@ -103,32 +155,14 @@ export default function CreateWebsitePage() {
         <div>
           <h1 className="page-title">Create Website</h1>
           <p className="page-subtitle">
-            Submit a site brief to <code>POST /generate</code> via the secure proxy. The Worker plans, creates the repository, uploads files, and triggers deployment.
+            Generate distinct, agency-grade websites using category-specific design systems, your uploaded assets, and external videos via <code>POST /generate</code>.
           </p>
         </div>
         <StatusBadge
-          tone={isAuthenticated ? 'success' : 'warning'}
-          label={isAuthenticated ? 'Admin unlocked' : 'Admin lock active'}
-          mono
+          tone="muted"
+          label={activeCategory.label}
         />
       </div>
-
-      {!isAuthenticated && (
-        <div className="alert is-warning">
-          <Lock size={16} strokeWidth={1.5} />
-          <div className="alert-body">
-            <strong>{adminKeyConfigured ? 'Unlock admin session to generate websites' : 'LOK_ADMIN_KEY not configured on Vercel'}</strong>
-            <p>
-              {adminKeyConfigured
-                ? 'POST /generate is protected by X-LOK-ADMIN-KEY on the Cloudflare Worker. Start a signed HttpOnly session to run generation.'
-                : 'Configure LOK_ADMIN_KEY as a server-side Vercel environment variable and redeploy before invoking /api/generate.'}
-            </p>
-          </div>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => setAuthModalOpen(true)}>
-            {adminKeyConfigured ? 'Unlock admin' : 'Setup details'}
-          </button>
-        </div>
-      )}
 
       <div className="split-grid">
         <form className="panel" onSubmit={handleSubmit}>
@@ -145,23 +179,40 @@ export default function CreateWebsitePage() {
               rows={5}
               value={prompt}
               onChange={e => setPrompt(e.target.value)}
-              placeholder="Describe the site structure, target audience, pages, color direction, and key sections"
+              placeholder="Describe the brand, audience, goals, pages, tone, and key features"
               required
             />
           </div>
 
-          <div className="field">
-            <label htmlFor="gen-name" className="field-label">
-              Project name <span className="field-optional">optional</span>
-            </label>
-            <input
-              id="gen-name"
-              type="text"
-              className="input is-mono"
-              value={projectName}
-              onChange={e => setProjectName(e.target.value)}
-              placeholder="my-site-name"
-            />
+          <div className="form-row-2">
+            <div className="field">
+              <label htmlFor="gen-name" className="field-label">
+                Project name <span className="field-optional">optional</span>
+              </label>
+              <input
+                id="gen-name"
+                type="text"
+                className="input is-mono"
+                value={projectName}
+                onChange={e => setProjectName(e.target.value)}
+                placeholder="my-site-name"
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="gen-category" className="field-label">Design direction</label>
+              <select
+                id="gen-category"
+                className="select"
+                value={selectedCategoryId}
+                onChange={e => setSelectedCategoryId(e.target.value)}
+              >
+                <option value="auto">Auto-detect ({detectedCategory.label})</option>
+                {WEBSITE_CATEGORIES.map(cat => (
+                  <option key={cat.id} value={cat.id}>{cat.label}</option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="field">
@@ -181,12 +232,66 @@ export default function CreateWebsitePage() {
             </div>
           </div>
 
+          {(availableAssets.length > 0 || availableVideos.length > 0) && (
+            <div className="field">
+              <span className="field-label">Attach media from Asset Library</span>
+              <div className="attach-chips">
+                {availableAssets.map(asset => (
+                  <button
+                    key={asset.id}
+                    type="button"
+                    className={`attach-chip ${selectedAssetIds.includes(asset.id) ? 'is-selected' : ''}`}
+                    onClick={() => toggleId(setSelectedAssetIds, asset.id)}
+                  >
+                    <ImageIcon size={16} strokeWidth={1.5} />
+                    <span className="is-mono">{asset.filename}</span>
+                  </button>
+                ))}
+                {availableVideos.map(video => (
+                  <button
+                    key={video.id}
+                    type="button"
+                    className={`attach-chip ${selectedVideoIds.includes(video.id) ? 'is-selected' : ''}`}
+                    onClick={() => toggleId(setSelectedVideoIds, video.id)}
+                  >
+                    <Video size={16} strokeWidth={1.5} />
+                    <span>{video.title}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="toggle-row">
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={includeDesignSystem}
+                onChange={e => setIncludeDesignSystem(e.target.checked)}
+              />
+              <span>Include design system, SEO & accessibility spec</span>
+            </label>
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() => setShowCompiledPrompt(prev => !prev)}
+            >
+              {showCompiledPrompt ? 'Hide prompt preview' : 'Preview prompt'}
+            </button>
+          </div>
+
+          {showCompiledPrompt && (
+            <pre className="json-pre"><code>{compiledPrompt || 'Enter a brief above to preview the compiled prompt.'}</code></pre>
+          )}
+
           {error && (
-            <div className="alert is-danger">
+            <div className="alert is-danger" role="alert">
               <AlertCircle size={16} strokeWidth={1.5} />
               <span>{error}</span>
             </div>
           )}
+
+          {errorData && <JsonInspector data={errorData} title="Backend error response" />}
 
           <div className="panel-actions">
             <button
@@ -200,67 +305,111 @@ export default function CreateWebsitePage() {
           </div>
         </form>
 
-        <div className="panel">
-          <div className="panel-header">
-            <h2 className="panel-title">Pipeline state</h2>
-            <StatusBadge
-              tone={
-                stage === 'succeeded' ? 'success'
-                  : stage === 'failed' ? 'danger'
-                    : stage === 'submitting' ? 'warning'
-                      : 'muted'
-              }
-              label={
-                stage === 'succeeded' ? 'Backend confirmed'
-                  : stage === 'failed' ? 'Request failed'
-                    : stage === 'submitting' ? 'In flight'
-                      : 'Idle'
-              }
-            />
+        <div className="stack-col">
+          <div className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">Design system blueprint</h2>
+              <span className="meta-chip">{activeCategory.direction}</span>
+            </div>
+
+            <div className="swatch-row" aria-label="Color palette">
+              {activeCategory.palette.map(hex => (
+                <div className="swatch-item" key={hex}>
+                  <span className="swatch-color" style={{ backgroundColor: hex }} />
+                  <span className="swatch-hex is-mono">{hex}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="kv-stack">
+              <div className="kv-row">
+                <span className="kv-label">Typography</span>
+                <span className="kv-value">{activeCategory.typography}</span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">Hero</span>
+                <span className="kv-value">{activeCategory.heroStyle}</span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">Navigation</span>
+                <span className="kv-value">{activeCategory.navigation}</span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">Motion</span>
+                <span className="kv-value">{activeCategory.animation}</span>
+              </div>
+            </div>
+
+            <div className="section-flow">
+              <span className="kv-label">Section cadence</span>
+              <div className="flow-pills">
+                {activeCategory.sections.map((s, idx) => (
+                  <span className="flow-pill" key={s}>
+                    <span className="is-mono">{String(idx + 1).padStart(2, '0')}</span> {s}
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
 
-          <ul className="stage-list">
-            <li className={`stage-item ${stage !== 'idle' ? 'is-done' : ''}`}>
-              <span className="stage-dot" />
-              <div>
-                <strong>1. Submit brief to proxy</strong>
-                <span>Forwards request server-side to <code>/generate</code></span>
-              </div>
-            </li>
-            <li className={`stage-item ${stage === 'submitting' ? 'is-active' : stage === 'succeeded' ? 'is-done' : stage === 'failed' ? 'is-error' : ''}`}>
-              <span className="stage-dot" />
-              <div>
-                <strong>2. Worker generation & repository upload</strong>
-                <span>
-                  {stage === 'submitting'
-                    ? 'Awaiting response from Cloudflare Worker'
-                    : stage === 'succeeded'
-                      ? 'Backend returned generation payload'
-                      : stage === 'failed'
-                        ? 'Backend returned an error'
-                        : 'Not started'}
-                </span>
-              </div>
-            </li>
-            <li className={`stage-item ${resBuildStatus ? 'is-done' : ''}`}>
-              <span className="stage-dot" />
-              <div>
-                <strong>3. GitHub Actions build</strong>
-                <span>{resBuildStatus ? String(resBuildStatus) : 'Monitor in Build Monitor after repo creation'}</span>
-              </div>
-            </li>
-            <li className={`stage-item ${resLiveUrl || resDeployStatus ? 'is-done' : ''}`}>
-              <span className="stage-dot" />
-              <div>
-                <strong>4. Vercel deployment</strong>
-                <span>{resDeployStatus ? String(resDeployStatus) : 'Monitor in Deployments once linked'}</span>
-              </div>
-            </li>
-          </ul>
+          <div className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">Pipeline state</h2>
+              <StatusBadge
+                tone={
+                  stage === 'succeeded' ? 'success'
+                    : stage === 'failed' ? 'danger'
+                      : stage === 'submitting' ? 'warning'
+                        : 'muted'
+                }
+                label={
+                  stage === 'succeeded' ? 'Confirmed'
+                    : stage === 'failed' ? 'Failed'
+                      : stage === 'submitting' ? 'In flight'
+                        : 'Idle'
+                }
+              />
+            </div>
 
-          <p className="muted-note">
-            Stages only mark complete when confirmed by an actual backend response. No intermediate progress is simulated.
-          </p>
+            <ul className="stage-list">
+              <li className={`stage-item ${stage !== 'idle' ? 'is-done' : ''}`}>
+                <span className="stage-dot" />
+                <div>
+                  <strong>1. Submit design brief</strong>
+                  <span>Forwards to <code>/generate</code> via Vercel proxy</span>
+                </div>
+              </li>
+              <li className={`stage-item ${stage === 'submitting' ? 'is-active' : stage === 'succeeded' ? 'is-done' : stage === 'failed' ? 'is-error' : ''}`}>
+                <span className="stage-dot" />
+                <div>
+                  <strong>2. Worker generation & GitHub upload</strong>
+                  <span>
+                    {stage === 'submitting'
+                      ? 'Awaiting backend response'
+                      : stage === 'succeeded'
+                        ? 'Backend returned generation payload'
+                        : stage === 'failed'
+                          ? 'Backend returned an error'
+                          : 'Not started'}
+                  </span>
+                </div>
+              </li>
+              <li className={`stage-item ${resBuildStatus ? 'is-done' : ''}`}>
+                <span className="stage-dot" />
+                <div>
+                  <strong>3. GitHub Actions build</strong>
+                  <span>{resBuildStatus ? String(resBuildStatus) : 'Verify in Build Monitor'}</span>
+                </div>
+              </li>
+              <li className={`stage-item ${resLiveUrl || resDeployStatus ? 'is-done' : ''}`}>
+                <span className="stage-dot" />
+                <div>
+                  <strong>4. Vercel deployment</strong>
+                  <span>{resDeployStatus ? String(resDeployStatus) : 'Verify in Deployments or Preview & QA'}</span>
+                </div>
+              </li>
+            </ul>
+          </div>
         </div>
       </div>
 
@@ -293,10 +442,20 @@ export default function CreateWebsitePage() {
                 </button>
               )}
               {resLiveUrl && (
-                <a className="btn-primary btn-sm" href={resLiveUrl} target="_blank" rel="noreferrer">
-                  <span>Open live site</span>
-                  <ExternalLink size={16} strokeWidth={1.5} />
-                </a>
+                <>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => openProjectIn('preview', resRepo ? String(resRepo) : '', resProjectName ? String(resProjectName) : '')}
+                  >
+                    <Eye size={16} strokeWidth={1.5} />
+                    <span>Preview & QA</span>
+                  </button>
+                  <a className="btn-primary btn-sm" href={resLiveUrl} target="_blank" rel="noreferrer">
+                    <span>Open live site</span>
+                    <ExternalLink size={16} strokeWidth={1.5} />
+                  </a>
+                </>
               )}
             </div>
           </div>

@@ -7,8 +7,10 @@ const StudioContext = createContext(null)
 export const NAV_ROUTES = [
   { id: 'workspace', label: 'AI Workspace', path: '/' },
   { id: 'create', label: 'Create Website', path: '/create' },
+  { id: 'assets', label: 'Asset Library', path: '/assets' },
   { id: 'projects', label: 'My Projects', path: '/projects' },
   { id: 'edit', label: 'Edit Existing Project', path: '/edit' },
+  { id: 'preview', label: 'Preview & QA', path: '/preview' },
   { id: 'builds', label: 'Build Monitor', path: '/builds' },
   { id: 'deployments', label: 'Deployments', path: '/deployments' },
   { id: 'repair', label: 'AI Repair Center', path: '/repair' },
@@ -55,6 +57,20 @@ export function StudioProvider({ children }) {
   const [lastDeploymentResult, setLastDeploymentResult] = useState(null)
   const [lastGenerationResult, setLastGenerationResult] = useState(null)
   const [lastEditResult, setLastEditResult] = useState(null)
+
+  // Non-secret staged media library (organized per project) & edit history
+  const [stagedAssets, setStagedAssets] = useState(() => {
+    const saved = readStorage(STORAGE_KEYS.stagedAssets, [])
+    return Array.isArray(saved) ? saved : []
+  })
+  const [stagedVideos, setStagedVideos] = useState(() => {
+    const saved = readStorage(STORAGE_KEYS.stagedVideos, [])
+    return Array.isArray(saved) ? saved : []
+  })
+  const [editHistory, setEditHistory] = useState(() => {
+    const saved = readStorage(STORAGE_KEYS.editHistory, [])
+    return Array.isArray(saved) ? saved : []
+  })
 
   // Notifications
   const [notifications, setNotifications] = useState([])
@@ -121,6 +137,24 @@ export function StudioProvider({ children }) {
   useEffect(() => {
     writeStorage(STORAGE_KEYS.trackedProjects, trackedProjects)
   }, [trackedProjects])
+
+  useEffect(() => {
+    // Store metadata safely; strip oversized preview strings if quota exceeded
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.stagedAssets, JSON.stringify(stagedAssets))
+    } catch {
+      const compact = stagedAssets.map(({ dataUrl, ...rest }) => ({ ...rest, previewExpired: true }))
+      writeStorage(STORAGE_KEYS.stagedAssets, compact)
+    }
+  }, [stagedAssets])
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.stagedVideos, stagedVideos)
+  }, [stagedVideos])
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.editHistory, editHistory.slice(0, 40))
+  }, [editHistory])
 
   const checkSession = useCallback(async ({ silent = false } = {}) => {
     if (!silent) {
@@ -273,6 +307,36 @@ export function StudioProvider({ children }) {
     navigate(routeId)
   }, [navigate])
 
+  const upsertStagedAsset = useCallback((asset) => {
+    setStagedAssets(prev => {
+      const idx = prev.findIndex(
+        a => a.projectKey === asset.projectKey && a.filename === asset.filename
+      )
+      if (idx !== -1) {
+        const next = [...prev]
+        next[idx] = { ...prev[idx], ...asset }
+        return next
+      }
+      return [asset, ...prev]
+    })
+  }, [])
+
+  const removeStagedAsset = useCallback((id) => {
+    setStagedAssets(prev => prev.filter(a => a.id !== id))
+  }, [])
+
+  const addStagedVideo = useCallback((video) => {
+    setStagedVideos(prev => [video, ...prev])
+  }, [])
+
+  const removeStagedVideo = useCallback((id) => {
+    setStagedVideos(prev => prev.filter(v => v.id !== id))
+  }, [])
+
+  const addEditHistoryEntry = useCallback((entry) => {
+    setEditHistory(prev => [entry, ...prev].slice(0, 40))
+  }, [])
+
   const value = useMemo(() => ({
     activeRoute,
     navigate,
@@ -319,6 +383,14 @@ export function StudioProvider({ children }) {
     setLastGenerationResult,
     lastEditResult,
     setLastEditResult,
+    stagedAssets,
+    upsertStagedAsset,
+    removeStagedAsset,
+    stagedVideos,
+    addStagedVideo,
+    removeStagedVideo,
+    editHistory,
+    addEditHistoryEntry,
     notifications,
     notify,
     dismissNotification
@@ -330,6 +402,9 @@ export function StudioProvider({ children }) {
     trackedProjects, addTrackedProject, removeTrackedProject,
     selectedRepo, selectedVercelProject, openProjectIn,
     lastBuildResult, lastDeploymentResult, lastGenerationResult, lastEditResult,
+    stagedAssets, upsertStagedAsset, removeStagedAsset,
+    stagedVideos, addStagedVideo, removeStagedVideo,
+    editHistory, addEditHistoryEntry,
     notifications, notify, dismissNotification
   ])
 

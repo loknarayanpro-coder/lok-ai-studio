@@ -1,18 +1,22 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Activity,
   AlertCircle,
   CheckCircle2,
   ExternalLink,
+  Eye,
   FileCode2,
   GitCommitHorizontal,
-  Rocket
+  Image as ImageIcon,
+  Rocket,
+  Video
 } from 'lucide-react'
 import { api } from '../services/api.js'
 import { useStudio } from '../context/StudioContext.jsx'
 import JsonInspector from '../components/JsonInspector.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
-import { firstValue, normalizeFilesList, normalizeSlug, safeUrl } from '../utils/format.js'
+import { CONVERSATIONAL_PRESETS } from '../utils/editPresets.js'
+import { firstValue, formatDateTime, normalizeFilesList, normalizeSlug, safeUrl } from '../utils/format.js'
 
 export default function EditProjectPage() {
   const {
@@ -22,6 +26,10 @@ export default function EditProjectPage() {
     openProjectIn,
     lastEditResult,
     setLastEditResult,
+    stagedAssets,
+    stagedVideos,
+    editHistory,
+    addEditHistoryEntry,
     notify
   } = useStudio()
 
@@ -39,6 +47,23 @@ export default function EditProjectPage() {
 
   const trimmedRepo = normalizeSlug(repo)
   const trimmedPrompt = prompt.trim()
+
+  const projectAssets = useMemo(
+    () => stagedAssets.filter(a => a.projectKey === trimmedRepo || a.projectKey === 'global'),
+    [stagedAssets, trimmedRepo]
+  )
+  const projectVideos = useMemo(
+    () => stagedVideos.filter(v => v.projectKey === trimmedRepo || v.projectKey === 'global'),
+    [stagedVideos, trimmedRepo]
+  )
+  const repoHistory = useMemo(
+    () => editHistory.filter(h => !trimmedRepo || h.repo === trimmedRepo).slice(0, 6),
+    [editHistory, trimmedRepo]
+  )
+
+  function appendToPrompt(text) {
+    setPrompt(prev => (prev.trim() ? `${prev.trim()}\n${text}` : text))
+  }
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -65,11 +90,19 @@ export default function EditProjectPage() {
         repo: trimmedRepo,
         prompt: trimmedPrompt
       })
+      const requestedAt = new Date().toISOString()
       setLastEditResult({
         repo: trimmedRepo,
         prompt: trimmedPrompt,
         data,
-        requestedAt: new Date().toISOString()
+        requestedAt
+      })
+      addEditHistoryEntry({
+        id: `edit:${Date.now()}`,
+        repo: trimmedRepo,
+        prompt: trimmedPrompt,
+        status: 'success',
+        requestedAt
       })
       notify(`Edit submitted for ${trimmedRepo}.`, 'success', 'Project updated')
     } catch (err) {
@@ -77,9 +110,18 @@ export default function EditProjectPage() {
         (err.data && typeof err.data === 'object' && (err.data.error || err.data.message || err.data.details)) ||
         err.message ||
         'Project update failed.'
-      setError(typeof backendMsg === 'string' ? backendMsg : JSON.stringify(backendMsg))
+      const message = typeof backendMsg === 'string' ? backendMsg : JSON.stringify(backendMsg)
+      setError(message)
       setErrorData(err.data || null)
-      notify(typeof backendMsg === 'string' ? backendMsg : 'Update failed.', 'error', 'Update error')
+      addEditHistoryEntry({
+        id: `edit:${Date.now()}`,
+        repo: trimmedRepo,
+        prompt: trimmedPrompt,
+        status: 'error',
+        error: message,
+        requestedAt: new Date().toISOString()
+      })
+      notify(message, 'error', 'Update error')
     } finally {
       setSubmitting(false)
     }
@@ -99,7 +141,7 @@ export default function EditProjectPage() {
         <div>
           <h1 className="page-title">Edit Existing Project</h1>
           <p className="page-subtitle">
-            Apply AI edits to an existing GitHub repository via <code>POST /update-project</code> without creating a new repository.
+            Iteratively update any GitHub repository using natural-language instructions, quick presets, and your uploaded media via <code>POST /update-project</code>.
           </p>
         </div>
         <StatusBadge tone="muted" label="repo + prompt" mono />
@@ -107,7 +149,7 @@ export default function EditProjectPage() {
 
       <form className="panel" onSubmit={handleSubmit} noValidate>
         <div className="panel-header">
-          <h2 className="panel-title">Update instruction</h2>
+          <h2 className="panel-title">Conversational edit</h2>
           <span className="meta-chip is-mono">POST /api/update-project</span>
         </div>
 
@@ -131,14 +173,69 @@ export default function EditProjectPage() {
         </div>
 
         <div className="field">
+          <span className="field-label">Quick actions</span>
+          <div className="attach-chips">
+            {CONVERSATIONAL_PRESETS.map(preset => (
+              <button
+                key={preset.id}
+                type="button"
+                className="attach-chip"
+                onClick={() => appendToPrompt(preset.template)}
+              >
+                <span>{preset.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {(projectAssets.length > 0 || projectVideos.length > 0) && (
+          <div className="field">
+            <span className="field-label">Insert uploaded media into prompt</span>
+            <div className="attach-chips">
+              {projectAssets.map(asset => (
+                <button
+                  key={asset.id}
+                  type="button"
+                  className="attach-chip"
+                  onClick={() =>
+                    appendToPrompt(
+                      `Use my uploaded ${asset.role} asset at ${asset.repoPath} (alt: "${asset.alt || asset.filename}").`
+                    )
+                  }
+                >
+                  <ImageIcon size={16} strokeWidth={1.5} />
+                  <span className="is-mono">{asset.repoPath}</span>
+                </button>
+              ))}
+              {projectVideos.map(video => (
+                <button
+                  key={video.id}
+                  type="button"
+                  className="attach-chip"
+                  onClick={() =>
+                    appendToPrompt(
+                      `Embed my ${video.provider} ${video.usage} video "${video.title}": ${video.usage === 'background' ? video.backgroundUrl : video.embedUrl}` +
+                      (video.posterUrl ? ` (poster: ${video.posterUrl})` : '')
+                    )
+                  }
+                >
+                  <Video size={16} strokeWidth={1.5} />
+                  <span>{video.title}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="field">
           <label htmlFor="edit-prompt" className="field-label">Update prompt</label>
           <textarea
             id="edit-prompt"
             className="textarea"
-            rows={4}
+            rows={5}
             value={prompt}
             onChange={e => setPrompt(e.target.value)}
-            placeholder="Example: Change my portfolio into a matte black and red theme and improve mobile navigation"
+            placeholder="Describe the exact change (for example: Replace the hero image with /assets/hero.webp and redesign the pricing section)"
             required
           />
         </div>
@@ -192,6 +289,14 @@ export default function EditProjectPage() {
               >
                 <Rocket size={16} strokeWidth={1.5} />
                 <span>Monitor deploy</span>
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => openProjectIn('preview', lastEditResult.repo, lastEditResult.repo.split('/').pop())}
+              >
+                <Eye size={16} strokeWidth={1.5} />
+                <span>Preview & QA</span>
               </button>
             </div>
           </div>
@@ -248,6 +353,33 @@ export default function EditProjectPage() {
           )}
 
           <JsonInspector data={res} title="Raw /update-project response" />
+        </div>
+      )}
+
+      {repoHistory.length > 0 && (
+        <div className="panel">
+          <div className="panel-header">
+            <h2 className="panel-title">Recent edit requests</h2>
+            <span className="meta-chip is-mono">{repoHistory.length}</span>
+          </div>
+          <div className="history-list">
+            {repoHistory.map(item => (
+              <div className="history-item" key={item.id}>
+                <div className="history-head">
+                  <span className="is-mono history-repo">{item.repo}</span>
+                  <div className="button-row">
+                    <StatusBadge
+                      tone={item.status === 'success' ? 'success' : 'danger'}
+                      label={item.status === 'success' ? 'Submitted' : 'Failed'}
+                    />
+                    <span className="muted-inline is-mono">{formatDateTime(item.requestedAt)}</span>
+                  </div>
+                </div>
+                <p className="history-prompt">{item.prompt}</p>
+                {item.error && <p className="history-error">{item.error}</p>}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

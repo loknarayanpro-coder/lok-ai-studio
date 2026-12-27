@@ -168,5 +168,39 @@ export const api = {
       timeoutMs: 30000,
       signal
     })
+  },
+
+  getAssets(repo, signal) {
+    return request(`/api/assets?repo=${encodeURIComponent(repo)}`, {
+      method: 'GET',
+      timeoutMs: 25000,
+      signal
+    })
+  },
+
+  uploadAsset(payload, signal) {
+    return request('/api/assets', {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 45000,
+      signal
+    })
+  },
+
+  deleteAsset(repo, filename, signal) {
+    return request(`/api/assets?repo=${encodeURIComponent(repo)}&filename=${encodeURIComponent(filename)}`, {
+      method: 'DELETE',
+      timeoutMs: 30000,
+      signal
+    })
+  },
+
+  runQaCheck(url, signal) {
+    return request('/api/qa-check', {
+      method: 'POST',
+      body: { url },
+      timeoutMs: 30000,
+      signal
+    })
   }
 }

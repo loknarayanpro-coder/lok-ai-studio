@@ -1,9 +1,11 @@
 import { useEffect } from 'react'
 import {
   Activity,
+  Eye,
   FolderGit2,
   GitCommitHorizontal,
   Globe,
+  Image,
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
@@ -21,6 +23,7 @@ const GROUPS = [
     items: [
       { id: 'workspace', label: 'AI Workspace', icon: MessageSquare },
       { id: 'create', label: 'Create Website', icon: Globe },
+      { id: 'assets', label: 'Asset Library', icon: Image },
       { id: 'projects', label: 'My Projects', icon: FolderGit2 },
       { id: 'edit', label: 'Edit Existing Project', icon: GitCommitHorizontal }
     ]
@@ -28,6 +31,7 @@ const GROUPS = [
   {
     label: 'Operations',
     items: [
+      { id: 'preview', label: 'Preview & QA', icon: Eye },
       { id: 'builds', label: 'Build Monitor', icon: Activity },
       { id: 'deployments', label: 'Deployments', icon: Rocket },
       { id: 'repair', label: 'AI Repair Center', icon: Wrench }
