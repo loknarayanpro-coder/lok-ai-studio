@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { StudioProvider, useStudio } from './context/StudioContext.jsx'
 import Sidebar from './components/Sidebar.jsx'
@@ -47,6 +48,13 @@ function AuthLoadingScreen() {
 
 function StudioGate() {
   const { authStatus, activeRoute, visitedRoutes } = useStudio()
+
+  useEffect(() => {
+    const active = document.activeElement
+    if (active && typeof active.blur === 'function' && active.closest('.route-panel[hidden]')) {
+      active.blur()
+    }
+  }, [activeRoute])
 
   // Never render the dashboard before authentication is verified
   if (authStatus === 'checking') {

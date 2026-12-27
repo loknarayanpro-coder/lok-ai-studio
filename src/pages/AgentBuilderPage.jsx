@@ -45,7 +45,6 @@ import {
   extractRepoUrl,
   firstValue,
   formatDateTime,
-  formatTime,
   isTerminalBuildStatus,
   isTerminalDeploymentStatus,
   normalizeFilesList,
@@ -825,14 +824,17 @@ export default function AgentBuilderPage() {
   }, [project?.messages])
 
   const previewUrl = safeUrl(project?.liveUrl)
+  const isProtectedVercelPreview = Boolean(
+    previewUrl && /-[a-z0-9]{9}-[a-z0-9-]+-projects\.vercel\.app/i.test(previewUrl)
+  )
   const previewFrameWidth = viewport === 'mobile' ? '390px' : viewport === 'tablet' ? '768px' : '100%'
 
   const renderRepoPickerModal = () => {
     if (!repoPickerOpen) return null
     return createPortal(
       <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="repo-picker-title" onClick={() => setRepoPickerOpen(false)}>
-        <div className="modal-card agent-repo-modal" onClick={e => e.stopPropagation()}>
-          <div className="modal-head">
+        <div className="modal agent-repo-modal" onClick={e => e.stopPropagation()}>
+          <div className="modal-header">
             <h2 id="repo-picker-title" className="modal-title">Open GitHub repository</h2>
             <button type="button" className="icon-button" onClick={() => setRepoPickerOpen(false)} aria-label="Close">
               <X size={16} strokeWidth={1.5} />
@@ -840,6 +842,8 @@ export default function AgentBuilderPage() {
           </div>
           <div className="field">
             <input
+              id="agent-repo-filter"
+              name="repoFilter"
               type="text"
               className="input"
               placeholder="Filter repositories..."
@@ -889,14 +893,14 @@ export default function AgentBuilderPage() {
     if (!deleteConfirmOpen || !project) return null
     return createPortal(
       <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="del-session-title" onClick={() => setDeleteConfirmOpen(false)}>
-        <div className="modal-card" onClick={e => e.stopPropagation()}>
-          <div className="modal-head">
+        <div className="modal" onClick={e => e.stopPropagation()}>
+          <div className="modal-header">
             <h2 id="del-session-title" className="modal-title">Close local session?</h2>
             <button type="button" className="icon-button" onClick={() => setDeleteConfirmOpen(false)} aria-label="Close">
               <X size={16} strokeWidth={1.5} />
             </button>
           </div>
-          <p className="modal-text">
+          <p className="modal-desc">
             This removes <strong>{project.name}</strong> from your local Studio workspace list only. It will <strong>not</strong> delete any GitHub repository or Vercel deployment.
           </p>
           <div className="modal-actions">
@@ -926,6 +930,8 @@ export default function AgentBuilderPage() {
   const fileInput = (
     <input
       ref={fileInputRef}
+      id="agent-asset-upload"
+      name="assetUpload"
       type="file"
       accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,image/svg+xml"
       multiple
@@ -942,6 +948,8 @@ export default function AgentBuilderPage() {
         <div className="agent-topbar">
           <div className="agent-topbar-left">
             <select
+              id="agent-welcome-project-select"
+              name="activeProject"
               aria-label="Active project session"
               className="agent-project-select"
               value={project?.id || ''}
@@ -1025,6 +1033,8 @@ export default function AgentBuilderPage() {
                   <span>Attach</span>
                 </button>
                 <select
+                  id="agent-framework-select"
+                  name="framework"
                   aria-label="Target framework"
                   className="agent-framework-select"
                   value={project?.framework || 'react-vite'}
@@ -1099,6 +1109,8 @@ export default function AgentBuilderPage() {
         <header className="agent-pane-head">
           <div className="agent-pane-head-left">
             <select
+              id="agent-split-project-select"
+              name="switchProject"
               aria-label="Switch project"
               className="agent-project-select"
               value={project.id}
@@ -1542,14 +1554,48 @@ export default function AgentBuilderPage() {
                   )}
                 </div>
                 <div className="agent-iframe-outer">
-                  <iframe
-                    key={iframeKey}
-                    src={previewUrl}
-                    title={`Live preview of ${project.name}`}
-                    className="agent-iframe"
-                    style={{ width: previewFrameWidth }}
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-                  />
+                  {isProtectedVercelPreview ? (
+                    <div className="agent-preview-empty">
+                      <div className="agent-preview-empty-card">
+                        <ExternalLink size={24} strokeWidth={1.3} className="agent-empty-icon" />
+                        <h2>Preview protected by Vercel SSO</h2>
+                        <p>
+                          This immutable deployment URL redirects to Vercel login, which blocks iframe embedding. Open it directly in a new tab, or use your project&apos;s public production alias.
+                        </p>
+                        <div className="button-row">
+                          <a
+                            href={previewUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn-primary btn-sm"
+                          >
+                            <span>Open live deployment</span>
+                            <ExternalLink size={13} strokeWidth={1.6} />
+                          </a>
+                          {project.vercelProject && (
+                            <a
+                              href={`https://${project.vercelProject}.vercel.app`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn-secondary btn-sm"
+                            >
+                              <span>Try production alias</span>
+                              <ExternalLink size={13} strokeWidth={1.6} />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <iframe
+                      key={iframeKey}
+                      src={previewUrl}
+                      title={`Live preview of ${project.name}`}
+                      className="agent-iframe"
+                      style={{ width: previewFrameWidth }}
+                      sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                    />
+                  )}
                 </div>
               </div>
             ) : (
@@ -1677,7 +1723,7 @@ export default function AgentBuilderPage() {
                         )}
                         {entry.url && (
                           <a href={entry.url} target="_blank" rel="noreferrer" className="agent-inline-link">
-                            <span>{formatTime(entry.timestamp)} URL</span>
+                            <span>Open deployment</span>
                             <ExternalLink size={11} strokeWidth={1.6} />
                           </a>
                         )}

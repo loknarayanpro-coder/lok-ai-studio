@@ -3641,6 +3641,12 @@ code {
   color: var(--text-muted);
 }
 
+.agent-textarea:focus,
+.agent-textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 .agent-composer-bar {
   display: flex;
   align-items: center;
@@ -4513,5 +4519,24 @@ code {
 
   .agent-topbar {
     padding: 10px 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .agent-topbar-left {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .agent-topbar-left .agent-project-select {
+    flex: 1 1 120px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .agent-topbar-left .btn-ghost,
+  .agent-topbar-right .btn-secondary {
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 }
