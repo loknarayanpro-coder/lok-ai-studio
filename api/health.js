@@ -2,6 +2,7 @@ import {
   forwardToWorker,
   getAdminKey,
   getAuthMode,
+  getStudioPassword,
   getWorkerUrl,
   isSessionAuthenticated,
   jsonResponse
@@ -28,6 +29,9 @@ export async function GET(request) {
     workerHost = 'configured'
   }
 
+  const studioPasswordConfigured = Boolean(getStudioPassword())
+  const adminKeyConfigured = Boolean(getAdminKey())
+
   return jsonResponse(
     {
       proxy_ok: true,
@@ -36,8 +40,10 @@ export async function GET(request) {
       worker_host: workerHost,
       checked_at: new Date().toISOString(),
       auth: {
-        admin_key_configured: Boolean(getAdminKey()),
-        authenticated: isSessionAuthenticated(request),
+        studio_password_configured: studioPasswordConfigured,
+        admin_key_configured: adminKeyConfigured,
+        authenticated:
+          studioPasswordConfigured && adminKeyConfigured && isSessionAuthenticated(request),
         mode: getAuthMode()
       },
       worker

@@ -36,8 +36,8 @@ export default function SettingsPage() {
     refreshHealth,
     isAuthenticated,
     adminKeyConfigured,
+    studioPasswordConfigured,
     authMode,
-    setAuthModalOpen,
     logoutAdmin,
     theme,
     setTheme
@@ -115,6 +115,12 @@ export default function SettingsPage() {
 
           <div className="kv-stack">
             <div className="kv-row">
+              <span className="kv-label">Server LOK_STUDIO_PASSWORD</span>
+              <span className="kv-value is-mono">
+                {studioPasswordConfigured ? 'Configured (hidden)' : 'Missing'}
+              </span>
+            </div>
+            <div className="kv-row">
               <span className="kv-label">Server LOK_ADMIN_KEY</span>
               <span className="kv-value is-mono">
                 {adminKeyConfigured ? 'Configured (hidden)' : 'Missing'}
@@ -131,17 +137,10 @@ export default function SettingsPage() {
           </div>
 
           <div className="panel-actions">
-            {isAuthenticated ? (
-              <button type="button" className="btn-secondary btn-sm" onClick={logoutAdmin}>
-                <LogOut size={16} strokeWidth={1.5} />
-                <span>Sign out</span>
-              </button>
-            ) : (
-              <button type="button" className="btn-primary btn-sm" onClick={() => setAuthModalOpen(true)}>
-                <Lock size={16} strokeWidth={1.5} />
-                <span>{adminKeyConfigured ? 'Unlock admin session' : 'View env setup'}</span>
-              </button>
-            )}
+            <button type="button" className="btn-secondary btn-sm" onClick={logoutAdmin}>
+              <LogOut size={16} strokeWidth={1.5} />
+              <span>Log out</span>
+            </button>
           </div>
         </div>
       </div>

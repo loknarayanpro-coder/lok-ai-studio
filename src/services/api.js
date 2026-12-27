@@ -1,5 +1,11 @@
 const DEFAULT_TIMEOUT_MS = 30000
 
+let unauthorizedHandler = null
+
+export function setUnauthorizedHandler(fn) {
+  unauthorizedHandler = typeof fn === 'function' ? fn : null
+}
+
 export class ApiError extends Error {
   constructor(message, { status = 0, code = 'API_ERROR', data = null } = {}) {
     super(message)
@@ -57,9 +63,13 @@ async function request(path, options = {}) {
       const msg =
         (data && typeof data === 'object' && (data.error || data.message)) ||
         `Request failed with status ${res.status}`
+      const code = (data && data.code) || (res.status === 401 ? 'AUTH_REQUIRED' : 'HTTP_ERROR')
+      if (res.status === 401 && path !== '/api/auth/login' && path !== '/api/auth/session' && unauthorizedHandler) {
+        unauthorizedHandler(msg)
+      }
       throw new ApiError(msg, {
         status: res.status,
-        code: (data && data.code) || (res.status === 401 ? 'AUTH_REQUIRED' : 'HTTP_ERROR'),
+        code,
         data
       })
     }
@@ -97,10 +107,10 @@ export const api = {
     return request('/api/auth/session', { method: 'GET', timeoutMs: 10000, signal })
   },
 
-  login(passphrase) {
+  login(password) {
     return request('/api/auth/login', {
       method: 'POST',
-      body: { passphrase },
+      body: { password },
       timeoutMs: 15000
     })
   },

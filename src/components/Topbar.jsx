@@ -1,4 +1,4 @@
-import { Github, Lock, LogOut, Menu, RefreshCw, Unlock } from 'lucide-react'
+import { Github, LogOut, Menu, RefreshCw } from 'lucide-react'
 import { NAV_ROUTES, useStudio } from '../context/StudioContext.jsx'
 import StatusBadge from './StatusBadge.jsx'
 
@@ -12,8 +12,6 @@ export default function Topbar() {
     workerReachable,
     healthLoading,
     refreshHealth,
-    isAuthenticated,
-    setAuthModalOpen,
     logoutAdmin
   } = useStudio()
 
@@ -57,27 +55,15 @@ export default function Topbar() {
           <RefreshCw size={16} strokeWidth={1.5} className={healthLoading ? 'is-spinning' : ''} />
         </button>
 
-        {isAuthenticated ? (
-          <button
-            type="button"
-            className="btn-ghost btn-sm topbar-auth"
-            onClick={logoutAdmin}
-            title="End admin session"
-          >
-            <Unlock size={16} strokeWidth={1.5} />
-            <span className="hide-xs">Admin active</span>
-            <LogOut size={16} strokeWidth={1.5} className="hide-xs" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn-secondary btn-sm topbar-auth"
-            onClick={() => setAuthModalOpen(true)}
-          >
-            <Lock size={16} strokeWidth={1.5} />
-            <span className="hide-xs">Unlock admin</span>
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn-secondary btn-sm topbar-auth"
+          onClick={logoutAdmin}
+          title="Sign out of LOK AI Studio"
+        >
+          <LogOut size={16} strokeWidth={1.5} />
+          <span className="hide-xs">Log out</span>
+        </button>
 
         <a
           className="icon-button"

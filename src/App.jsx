@@ -1,8 +1,10 @@
+import { RefreshCw } from 'lucide-react'
 import { StudioProvider, useStudio } from './context/StudioContext.jsx'
 import Sidebar from './components/Sidebar.jsx'
 import Topbar from './components/Topbar.jsx'
 import Notifications from './components/Notifications.jsx'
-import AdminAuthModal from './components/AdminAuthModal.jsx'
+import BrandMark from './components/BrandMark.jsx'
+import LoginPage from './pages/LoginPage.jsx'
 import WorkspacePage from './pages/WorkspacePage.jsx'
 import CreateWebsitePage from './pages/CreateWebsitePage.jsx'
 import ProjectsPage from './pages/ProjectsPage.jsx'
@@ -23,8 +25,44 @@ const PAGE_MAP = {
   settings: SettingsPage
 }
 
-function StudioShell() {
-  const { activeRoute } = useStudio()
+function AuthLoadingScreen() {
+  return (
+    <div className="auth-screen">
+      <div className="auth-loading" role="status" aria-live="polite">
+        <span className="brand-mark">
+          <BrandMark />
+        </span>
+        <div className="auth-loading-row">
+          <RefreshCw size={16} strokeWidth={1.5} className="is-spinning" />
+          <span>Checking session</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function StudioGate() {
+  const { authStatus, activeRoute } = useStudio()
+
+  // Never render the dashboard before authentication is verified
+  if (authStatus === 'checking') {
+    return (
+      <>
+        <AuthLoadingScreen />
+        <Notifications />
+      </>
+    )
+  }
+
+  if (authStatus !== 'authenticated') {
+    return (
+      <>
+        <LoginPage />
+        <Notifications />
+      </>
+    )
+  }
+
   const ActivePage = PAGE_MAP[activeRoute] || WorkspacePage
 
   return (
@@ -36,7 +74,6 @@ function StudioShell() {
           <ActivePage />
         </main>
       </div>
-      <AdminAuthModal />
       <Notifications />
     </div>
   )
@@ -45,7 +82,7 @@ function StudioShell() {
 export default function App() {
   return (
     <StudioProvider>
-      <StudioShell />
+      <StudioGate />
     </StudioProvider>
   )
 }

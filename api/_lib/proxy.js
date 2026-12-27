@@ -26,8 +26,12 @@ function getSigningSecret() {
 }
 
 export function getAuthMode() {
-  if (!getAdminKey()) return 'unconfigured'
-  return getStudioPassword() ? 'studio_password' : 'admin_key_login'
+  const hasAdmin = Boolean(getAdminKey())
+  const hasPassword = Boolean(getStudioPassword())
+  if (!hasPassword && !hasAdmin) return 'unconfigured'
+  if (!hasPassword) return 'studio_password_missing'
+  if (!hasAdmin) return 'admin_key_missing'
+  return 'studio_password'
 }
 
 export function safeEqual(a, b) {
@@ -122,8 +126,17 @@ export function jsonResponse(data, status = 200, extraHeaders = {}) {
 }
 
 export function requireAdminAccess(request) {
-  const adminKey = getAdminKey()
-  if (!adminKey) {
+  if (!getStudioPassword()) {
+    return jsonResponse(
+      {
+        error: 'LOK_STUDIO_PASSWORD is not configured in Vercel Production environment variables.',
+        code: 'STUDIO_PASSWORD_MISSING'
+      },
+      503
+    )
+  }
+
+  if (!getAdminKey()) {
     return jsonResponse(
       {
         error: 'LOK_ADMIN_KEY is not configured in Vercel server environment variables.',
@@ -136,7 +149,7 @@ export function requireAdminAccess(request) {
   if (!isSessionAuthenticated(request)) {
     return jsonResponse(
       {
-        error: 'Admin session required. Unlock admin access in Settings or the top bar.',
+        error: 'Session expired or not authenticated. Please sign in again.',
         code: 'AUTH_REQUIRED'
       },
       401

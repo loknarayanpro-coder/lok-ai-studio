@@ -170,7 +170,7 @@ export default function Sidebar() {
               <span className="profile-meta">
                 <span className="profile-name">LOK Workspace</span>
                 <span className="profile-plan">
-                  {isAuthenticated ? 'Admin session' : 'Public chat mode'}
+                  {isAuthenticated ? 'Authenticated' : 'Signed out'}
                 </span>
               </span>
             )}

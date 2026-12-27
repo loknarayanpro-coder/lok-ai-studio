@@ -8,11 +8,22 @@ import {
 } from '../_lib/proxy.js'
 
 export async function POST(request) {
+  const studioPassword = getStudioPassword()
+  if (!studioPassword) {
+    return jsonResponse(
+      {
+        error: 'LOK_STUDIO_PASSWORD is not configured in Vercel Production environment variables.',
+        code: 'STUDIO_PASSWORD_MISSING'
+      },
+      503
+    )
+  }
+
   const adminKey = getAdminKey()
   if (!adminKey) {
     return jsonResponse(
       {
-        error: 'LOK_ADMIN_KEY is not configured in Vercel environment variables.',
+        error: 'LOK_ADMIN_KEY is not configured in Vercel Production environment variables.',
         code: 'ADMIN_KEY_MISSING'
       },
       503
@@ -26,14 +37,20 @@ export async function POST(request) {
     return jsonResponse({ error: 'Invalid JSON request body.' }, 400)
   }
 
-  const submitted = typeof body?.passphrase === 'string' ? body.passphrase.trim() : ''
+  const rawInput =
+    typeof body?.password === 'string'
+      ? body.password
+      : typeof body?.passphrase === 'string'
+        ? body.passphrase
+        : ''
+  const submitted = rawInput.trim()
+
   if (!submitted) {
-    return jsonResponse({ error: 'Passphrase is required.' }, 400)
+    return jsonResponse({ error: 'Studio password is required.' }, 400)
   }
 
-  const expected = getStudioPassword() || adminKey
-  if (!safeEqual(submitted, expected)) {
-    return jsonResponse({ error: 'Invalid passphrase.' }, 401)
+  if (!safeEqual(submitted, studioPassword)) {
+    return jsonResponse({ error: 'Incorrect password.' }, 401)
   }
 
   const token = signSessionToken()
