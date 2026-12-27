@@ -516,6 +516,8 @@ export default function CreateWebsitePage() {
       <div className="builder-topbar">
         <div className="builder-topbar-left">
           <input
+            id="builder-project-name"
+            name="projectName"
             type="text"
             className="builder-name-input"
             aria-label="Project name"
@@ -552,6 +554,7 @@ export default function CreateWebsitePage() {
           <button
             type="button"
             className="btn-secondary btn-sm"
+            aria-label={showPreview ? 'Hide preview' : 'Show preview'}
             onClick={() => setShowPreview(prev => !prev)}
           >
             {showPreview ? <EyeOff size={15} strokeWidth={1.5} /> : <Eye size={15} strokeWidth={1.5} />}
@@ -560,6 +563,7 @@ export default function CreateWebsitePage() {
           <button
             type="button"
             className="btn-ghost btn-sm"
+            aria-label="New project"
             onClick={() => setConfirmReset(true)}
           >
             <Plus size={15} strokeWidth={1.5} />
@@ -789,7 +793,7 @@ export default function CreateWebsitePage() {
                     onChange={e => updateBuilderDraft({ typography: e.target.value })}
                   >
                     {TYPOGRAPHY_OPTIONS.map(t => (
-                      <option key={t.id} value={t.id}>{t.label} — {t.desc}</option>
+                      <option key={t.id} value={t.id}>{t.label}</option>
                     ))}
                   </select>
                 </div>
@@ -802,7 +806,7 @@ export default function CreateWebsitePage() {
                     onChange={e => updateBuilderDraft({ animation: e.target.value })}
                   >
                     {ANIMATION_STYLES.map(a => (
-                      <option key={a.id} value={a.id}>{a.label} — {a.desc}</option>
+                      <option key={a.id} value={a.id}>{a.label}</option>
                     ))}
                   </select>
                 </div>
@@ -940,6 +944,8 @@ export default function CreateWebsitePage() {
                 </select>
                 <div className="field flex-1">
                   <input
+                    id="wiz-image-search"
+                    name="imageQuery"
                     type="search"
                     className="input"
                     value={imageQuery}

@@ -393,6 +393,16 @@ function escHtml(str) {
     .replace(/'/g, '&#39;')
 }
 
+function contrastInk(hex) {
+  const clean = String(hex || '').replace('#', '')
+  if (clean.length !== 6) return '#ffffff'
+  const r = parseInt(clean.slice(0, 2), 16) / 255
+  const g = parseInt(clean.slice(2, 4), 16) / 255
+  const b = parseInt(clean.slice(4, 6), 16) / 255
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return lum > 0.52 ? '#111113' : '#ffffff'
+}
+
 export function buildBlueprintPreviewHtml(draft) {
   const typeObj = WEBSITE_TYPES.find(t => t.id === draft.websiteType) || WEBSITE_TYPES[0]
   const typoObj = TYPOGRAPHY_OPTIONS.find(t => t.id === draft.typography) || TYPOGRAPHY_OPTIONS[0]
@@ -405,6 +415,8 @@ export function buildBlueprintPreviewHtml(draft) {
   const surface = draft.colors.surface
   const text = draft.colors.text
   const accent = draft.colors.accent
+  const accentInk = contrastInk(accent)
+  const isDarkBg = contrastInk(bg) === '#ffffff'
   const isCentered = draft.layout === 'centered'
   const isEditorial = draft.layout === 'editorial'
   const navPages = (draft.pages || []).slice(0, 5)
@@ -417,6 +429,7 @@ export function buildBlueprintPreviewHtml(draft) {
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${siteName}</title>
 <style>
+  :root { color-scheme: ${isDarkBg ? 'dark' : 'light'}; }
   * { box-sizing: border-box; }
   body {
     margin: 0;
@@ -436,7 +449,7 @@ export function buildBlueprintPreviewHtml(draft) {
   nav { display: flex; gap: 18px; font-size: 13px; opacity: 0.78; flex-wrap: wrap; }
   .btn {
     display: inline-block; padding: 10px 18px; border-radius: 8px;
-    background: ${accent}; color: #fff; font-size: 13px; font-weight: 500;
+    background: ${accent}; color: ${accentInk}; font-size: 13px; font-weight: 500;
     text-decoration: none; border: 0;
   }
   .hero {
