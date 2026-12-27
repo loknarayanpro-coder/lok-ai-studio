@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api, setUnauthorizedHandler } from '../services/api.js'
+import { createInitialBuilderDraft } from '../utils/builderConfig.js'
 import { readStorage, STORAGE_KEYS, writeStorage } from '../utils/storage.js'
 
 const StudioContext = createContext(null)
 
 export const NAV_ROUTES = [
   { id: 'workspace', label: 'AI Workspace', path: '/' },
-  { id: 'create', label: 'Create Website', path: '/create' },
+  { id: 'create', label: 'Website Builder', path: '/create' },
   { id: 'assets', label: 'Asset Library', path: '/assets' },
   { id: 'projects', label: 'My Projects', path: '/projects' },
   { id: 'edit', label: 'Edit Existing Project', path: '/edit' },
@@ -72,6 +73,25 @@ export function StudioProvider({ children }) {
     return Array.isArray(saved) ? saved : []
   })
 
+  // Non-secret persistent Website Builder draft + undo/redo stack
+  const [builderDraft, setBuilderDraft] = useState(() => {
+    const saved = readStorage(STORAGE_KEYS.builderDraft, null)
+    if (saved && typeof saved === 'object' && Array.isArray(saved.pages)) {
+      return { ...createInitialBuilderDraft(), ...saved }
+    }
+    return createInitialBuilderDraft()
+  })
+  const [builderStep, setBuilderStep] = useState(() => {
+    const saved = Number(readStorage(STORAGE_KEYS.builderStep, 1))
+    return saved >= 1 && saved <= 8 ? saved : 1
+  })
+  const [builderUndoStack, setBuilderUndoStack] = useState([])
+  const [builderRedoStack, setBuilderRedoStack] = useState([])
+  const [builderSaveStatus, setBuilderSaveStatus] = useState('saved')
+
+  // Track which routes have been visited so they stay mounted (zero refresh/state loss!)
+  const [visitedRoutes, setVisitedRoutes] = useState(() => [routeFromPath(window.location.pathname)])
+
   // Notifications
   const [notifications, setNotifications] = useState([])
   const notifCounter = useRef(0)
@@ -113,6 +133,7 @@ export function StudioProvider({ children }) {
   const navigate = useCallback((routeId) => {
     const target = NAV_ROUTES.find(r => r.id === routeId) || NAV_ROUTES[0]
     setActiveRoute(target.id)
+    setVisitedRoutes(prev => (prev.includes(target.id) ? prev : [...prev, target.id]))
     setMobileNavOpen(false)
     if (window.location.pathname !== target.path) {
       window.history.pushState({}, '', target.path)
@@ -120,7 +141,11 @@ export function StudioProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    const onPopState = () => setActiveRoute(routeFromPath(window.location.pathname))
+    const onPopState = () => {
+      const next = routeFromPath(window.location.pathname)
+      setActiveRoute(next)
+      setVisitedRoutes(prev => (prev.includes(next) ? prev : [...prev, next]))
+    }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
@@ -155,6 +180,27 @@ export function StudioProvider({ children }) {
   useEffect(() => {
     writeStorage(STORAGE_KEYS.editHistory, editHistory.slice(0, 40))
   }, [editHistory])
+
+  useEffect(() => {
+    setBuilderSaveStatus('saving')
+    const timer = setTimeout(() => {
+      try {
+        window.localStorage.setItem(STORAGE_KEYS.builderDraft, JSON.stringify(builderDraft))
+      } catch {
+        // Strip oversized inline upload dataUrls if storage quota reached
+        const compact = {
+          ...builderDraft,
+          images: (builderDraft.images || []).map(img =>
+            img.isUpload && img.dataUrl?.length > 120000 ? { ...img, dataUrl: '' } : img
+          )
+        }
+        writeStorage(STORAGE_KEYS.builderDraft, compact)
+      }
+      writeStorage(STORAGE_KEYS.builderStep, builderStep)
+      setBuilderSaveStatus('saved')
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [builderDraft, builderStep])
 
   const checkSession = useCallback(async ({ silent = false } = {}) => {
     if (!silent) {
@@ -337,6 +383,50 @@ export function StudioProvider({ children }) {
     setEditHistory(prev => [entry, ...prev].slice(0, 40))
   }, [])
 
+  const updateBuilderDraft = useCallback((updater, { recordHistory = true } = {}) => {
+    setBuilderDraft(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater }
+      if (recordHistory) {
+        setBuilderUndoStack(stack => [...stack.slice(-29), prev])
+        setBuilderRedoStack([])
+      }
+      return next
+    })
+  }, [])
+
+  const builderUndo = useCallback(() => {
+    setBuilderUndoStack(stack => {
+      if (stack.length === 0) return stack
+      const previous = stack[stack.length - 1]
+      setBuilderDraft(curr => {
+        setBuilderRedoStack(r => [...r.slice(-29), curr])
+        return previous
+      })
+      return stack.slice(0, -1)
+    })
+  }, [])
+
+  const builderRedo = useCallback(() => {
+    setBuilderRedoStack(stack => {
+      if (stack.length === 0) return stack
+      const nextState = stack[stack.length - 1]
+      setBuilderDraft(curr => {
+        setBuilderUndoStack(u => [...u.slice(-29), curr])
+        return nextState
+      })
+      return stack.slice(0, -1)
+    })
+  }, [])
+
+  const resetBuilderProject = useCallback(() => {
+    setBuilderDraft(createInitialBuilderDraft())
+    setBuilderStep(1)
+    setBuilderUndoStack([])
+    setBuilderRedoStack([])
+    setLastGenerationResult(null)
+    notify('Started a new website project.', 'info', 'New project')
+  }, [notify])
+
   const value = useMemo(() => ({
     activeRoute,
     navigate,
@@ -391,6 +481,17 @@ export function StudioProvider({ children }) {
     removeStagedVideo,
     editHistory,
     addEditHistoryEntry,
+    builderDraft,
+    updateBuilderDraft,
+    builderStep,
+    setBuilderStep,
+    builderUndo,
+    builderRedo,
+    canUndo: builderUndoStack.length > 0,
+    canRedo: builderRedoStack.length > 0,
+    builderSaveStatus,
+    resetBuilderProject,
+    visitedRoutes,
     notifications,
     notify,
     dismissNotification
@@ -405,6 +506,9 @@ export function StudioProvider({ children }) {
     stagedAssets, upsertStagedAsset, removeStagedAsset,
     stagedVideos, addStagedVideo, removeStagedVideo,
     editHistory, addEditHistoryEntry,
+    builderDraft, updateBuilderDraft, builderStep,
+    builderUndo, builderRedo, builderUndoStack.length, builderRedoStack.length,
+    builderSaveStatus, resetBuilderProject, visitedRoutes,
     notifications, notify, dismissNotification
   ])
 

@@ -7,6 +7,8 @@ export const STORAGE_KEYS = {
   stagedAssets: 'lok_studio_staged_assets',
   stagedVideos: 'lok_studio_staged_videos',
   editHistory: 'lok_studio_edit_history',
+  builderDraft: 'lok_studio_builder_draft',
+  builderStep: 'lok_studio_builder_step',
   theme: 'lok_studio_theme',
   sidebarCollapsed: 'lok_studio_sidebar_collapsed'
 }

@@ -46,7 +46,7 @@ function AuthLoadingScreen() {
 }
 
 function StudioGate() {
-  const { authStatus, activeRoute } = useStudio()
+  const { authStatus, activeRoute, visitedRoutes } = useStudio()
 
   // Never render the dashboard before authentication is verified
   if (authStatus === 'checking') {
@@ -67,15 +67,26 @@ function StudioGate() {
     )
   }
 
-  const ActivePage = PAGE_MAP[activeRoute] || WorkspacePage
-
   return (
     <div className="app">
       <Sidebar />
       <div className="main">
         <Topbar />
         <main className="main-content">
-          <ActivePage />
+          {Object.entries(PAGE_MAP).map(([id, PageComponent]) => {
+            if (!visitedRoutes.includes(id)) return null
+            const isActive = activeRoute === id
+            return (
+              <div
+                key={id}
+                className="route-panel"
+                hidden={!isActive}
+                aria-hidden={!isActive}
+              >
+                <PageComponent />
+              </div>
+            )
+          })}
         </main>
       </div>
       <Notifications />

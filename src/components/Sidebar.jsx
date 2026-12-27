@@ -22,7 +22,7 @@ const GROUPS = [
     label: 'Build',
     items: [
       { id: 'workspace', label: 'AI Workspace', icon: MessageSquare },
-      { id: 'create', label: 'Create Website', icon: Globe },
+      { id: 'create', label: 'Website Builder', icon: Globe },
       { id: 'assets', label: 'Asset Library', icon: Image },
       { id: 'projects', label: 'My Projects', icon: FolderGit2 },
       { id: 'edit', label: 'Edit Existing Project', icon: GitCommitHorizontal }

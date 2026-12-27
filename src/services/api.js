@@ -202,5 +202,13 @@ export const api = {
       timeoutMs: 30000,
       signal
     })
+  },
+
+  searchStockImages(query, limit = 6, signal) {
+    return request(`/api/stock-images?q=${encodeURIComponent(query)}&limit=${limit}`, {
+      method: 'GET',
+      timeoutMs: 15000,
+      signal
+    })
   }
 }
