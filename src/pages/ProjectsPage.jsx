@@ -80,6 +80,13 @@ export default function ProjectsPage() {
   const [vercelInput, setVercelInput] = useState('')
   const [liveInput, setLiveInput] = useState('')
 
+  // Delete project confirmation state
+  const [deleteTarget, setDeleteTarget] = useState(null) // { repo, fullName, htmlUrl, kind: 'github' | 'local' }
+  const [deleteConfirmText, setDeleteConfirmText] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const [workerDeleteMissing, setWorkerDeleteMissing] = useState(false)
+
   const loadRepos = useCallback(async (signal) => {
     setReposLoading(true)
     setReposError('')
@@ -114,6 +121,55 @@ export default function ProjectsPage() {
       r.description.toLowerCase().includes(q)
     )
   }, [repos, searchQuery])
+
+  function openDeleteModal(target) {
+    setDeleteTarget(target)
+    setDeleteConfirmText('')
+    setDeleteError('')
+    setWorkerDeleteMissing(false)
+  }
+
+  function closeDeleteModal() {
+    if (deleting) return
+    setDeleteTarget(null)
+    setDeleteConfirmText('')
+    setDeleteError('')
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget || deleting) return
+
+    if (deleteTarget.kind === 'local') {
+      removeTrackedProject(deleteTarget.repo)
+      notify(`Removed ${deleteTarget.repo} from local tracker.`, 'info')
+      closeDeleteModal()
+      return
+    }
+
+    if (deleteConfirmText.trim() !== deleteTarget.repo) {
+      setDeleteError(`Type "${deleteTarget.repo}" to confirm deletion.`)
+      return
+    }
+
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await api.deleteRepo(deleteTarget.fullName || deleteTarget.repo)
+      setRepos(prev => prev.filter(r => r.fullName !== deleteTarget.fullName && r.name !== deleteTarget.repo))
+      removeTrackedProject(deleteTarget.fullName || deleteTarget.repo)
+      removeTrackedProject(deleteTarget.repo)
+      notify(`Deleted ${deleteTarget.fullName || deleteTarget.repo}.`, 'success', 'Project deleted')
+      closeDeleteModal()
+    } catch (err) {
+      if (err.status === 501 || err.code === 'DELETE_REPO_ENDPOINT_MISSING') {
+        setWorkerDeleteMissing(true)
+      }
+      setDeleteError(err.message || 'Unable to delete repository.')
+      notify(err.message || 'Delete failed.', 'error')
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   function handleAdd(e) {
     e.preventDefault()
@@ -310,11 +366,29 @@ export default function ProjectsPage() {
                     <span className="project-meta is-mono">{repo.fullName}</span>
                   </div>
                 </div>
-                <StatusBadge
-                  tone={repo.isPrivate ? 'warning' : 'muted'}
-                  label={repo.visibility}
-                  mono
-                />
+                <div className="button-row">
+                  <StatusBadge
+                    tone={repo.isPrivate ? 'warning' : 'muted'}
+                    label={repo.visibility}
+                    mono
+                  />
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Delete project ${repo.name}`}
+                    title="Delete project"
+                    onClick={() =>
+                      openDeleteModal({
+                        repo: repo.name,
+                        fullName: repo.fullName,
+                        htmlUrl: repo.htmlUrl,
+                        kind: 'github'
+                      })
+                    }
+                  >
+                    <Trash2 size={15} strokeWidth={1.5} />
+                  </button>
+                </div>
               </div>
 
               <p className="repo-desc">
@@ -393,8 +467,15 @@ export default function ProjectsPage() {
                       type="button"
                       className="icon-button"
                       aria-label={`Remove ${project.repo}`}
-                      title="Remove from local tracker"
-                      onClick={() => removeTrackedProject(project.repo)}
+                      title="Delete from local tracker"
+                      onClick={() =>
+                        openDeleteModal({
+                          repo: project.repo,
+                          fullName: project.repo,
+                          htmlUrl: ghUrl,
+                          kind: 'local'
+                        })
+                      }
                     >
                       <Trash2 size={16} strokeWidth={1.5} />
                     </button>
@@ -449,6 +530,73 @@ export default function ProjectsPage() {
             })}
           </div>
         </section>
+      )}
+      {deleteTarget && (
+        <div className="modal-backdrop" role="presentation" onClick={closeDeleteModal}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
+            <h2 className="modal-title">
+              {deleteTarget.kind === 'local' ? 'Remove tracked project?' : 'Delete GitHub project?'}
+            </h2>
+            {deleteTarget.kind === 'local' ? (
+              <p className="modal-desc">
+                This removes <code>{deleteTarget.repo}</code> from your local tracker only. Nothing is deleted on GitHub or Vercel.
+              </p>
+            ) : (
+              <>
+                <p className="modal-desc">
+                  This sends <code>DELETE /api/repos?repo={deleteTarget.fullName}</code> to permanently delete the repository via your Worker. Type <code>{deleteTarget.repo}</code> to confirm.
+                </p>
+                <div className="field">
+                  <label htmlFor="delete-confirm-input" className="field-label">Confirm repository name</label>
+                  <input
+                    id="delete-confirm-input"
+                    type="text"
+                    className="input is-mono"
+                    value={deleteConfirmText}
+                    onChange={e => setDeleteConfirmText(e.target.value)}
+                    placeholder={deleteTarget.repo}
+                    autoFocus
+                  />
+                </div>
+              </>
+            )}
+
+            {deleteError && (
+              <div className="alert is-danger" role="alert">
+                <AlertCircle size={16} strokeWidth={1.5} />
+                <div className="alert-body">
+                  <p>{deleteError}</p>
+                  {workerDeleteMissing && deleteTarget.htmlUrl && (
+                    <a
+                      href={`${deleteTarget.htmlUrl}/settings`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-link mt-12"
+                    >
+                      <span>Open GitHub repo settings to delete</span>
+                      <ExternalLink size={14} strokeWidth={1.5} />
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="modal-actions">
+              <button type="button" className="btn-secondary" onClick={closeDeleteModal} disabled={deleting}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={confirmDelete}
+                disabled={deleting || (deleteTarget.kind === 'github' && deleteConfirmText.trim() !== deleteTarget.repo)}
+              >
+                <Trash2 size={15} strokeWidth={1.5} />
+                <span>{deleting ? 'Deleting…' : deleteTarget.kind === 'local' ? 'Remove' : 'Delete project'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

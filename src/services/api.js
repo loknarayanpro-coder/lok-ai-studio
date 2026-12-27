@@ -170,6 +170,14 @@ export const api = {
     })
   },
 
+  deleteRepo(repo, signal) {
+    return request(`/api/repos?repo=${encodeURIComponent(repo)}`, {
+      method: 'DELETE',
+      timeoutMs: 30000,
+      signal
+    })
+  },
+
   getAssets(repo, signal) {
     return request(`/api/assets?repo=${encodeURIComponent(repo)}`, {
       method: 'GET',

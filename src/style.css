@@ -655,6 +655,31 @@ code {
 /* Buttons */
 .btn-primary,
 .btn-secondary,
+.btn-danger {
+  height: 36px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  font-weight: 500;
+  border: 1px solid var(--danger-border);
+  background-color: var(--danger);
+  color: #fff;
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.btn-danger:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .btn-ghost {
   height: 36px;
   padding: 0 16px;
@@ -711,6 +736,31 @@ code {
 
 .btn-secondary:disabled {
   opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-danger {
+  height: 36px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  font-weight: 500;
+  border: 1px solid var(--danger-border);
+  background-color: var(--danger);
+  color: #fff;
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.btn-danger:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.btn-danger:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
