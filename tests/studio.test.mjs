@@ -282,4 +282,7 @@ test('selectDesignDirection picks distinct sellable agency directions per catego
   const prompt = compileAgentGenerationPrompt({ userPrompt: 'Build a SaaS analytics app', framework: 'react-vite' })
   assert.ok(prompt.includes('Plus Jakarta Sans'))
   assert.ok(prompt.includes('STRICTLY BANNED:'))
+
+  const huge = compileAgentGenerationPrompt({ userPrompt: 'x'.repeat(40000), framework: 'react-vite' })
+  assert.ok(huge.length <= 30000, `Expected <= 30000 chars, got ${huge.length}`)
 })

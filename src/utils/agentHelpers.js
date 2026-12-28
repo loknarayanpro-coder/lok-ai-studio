@@ -138,52 +138,51 @@ export function selectDesignDirection(userPrompt = '') {
   return DESIGN_DIRECTIONS.find(d => d.match.test(text)) || DEFAULT_DIRECTION
 }
 
+export const MAX_COMPILED_PROMPT_CHARS = 30000
+
 export function compileAgentGenerationPrompt({ userPrompt, framework, stockImages = [], uploadedAssets = [] }) {
   const isFullStack = /\b(backend|api|database|db|auth|login|signup|register|contact form|submit|server|crud|admin|store|ecommerce|e-commerce|checkout|stripe|email)\b/i.test(userPrompt)
   const direction = selectDesignDirection(userPrompt)
-  const parts = [
-    userPrompt.trim(),
-    '',
+  const headerAndRules = [
     '--- ART DIRECTION & SELLABLE DESIGN SYSTEM (MUST FOLLOW) ---',
     `Direction: ${direction.id}`,
     `Typography (load via Google Fonts <link> in index.html): ${direction.fonts}`,
     `Color palette: ${direction.palette}`,
     `Layout & UX architecture: ${direction.layout}`,
-    '- Design like a top-tier independent agency charging $15,000+ per website — crisp alignment, generous vertical rhythm (clamp(64px, 9vw, 128px) section padding), max-width 1240px container, restrained hairlines, subtle elevation, and zero visual clutter.',
-    '- STRICTLY BANNED: Roboto/Arial defaults, Material purple (#bb86fc), cyan/orange tutorial colors (#03dac6 / #ff5722), heavy neon glows, purple gradients, emoji icons (use crisp inline SVGs), "Lorem ipsum", "Project One", "Your Name", "example.com", or broken local image paths like /images/project1.jpg.',
-    '- Invent realistic, believable brand names, specific case studies with concrete outcomes/metrics, and genuine copy tailored to the user’s request.',
-    '- Add refined CSS motion: subtle hover image zoom, smooth transitions (cubic-bezier(0.22, 1, 0.36, 1)), scroll-margin-top for anchors, and respect prefers-reduced-motion.',
+    '- Build like a top product architect & agency charging $15,000+ — crisp hierarchy, generous spacing, hairline borders, zero clutter.',
+    '- STRICTLY BANNED: Roboto/Arial defaults, Material purple (#bb86fc), cyan/orange tutorial colors (#03dac6 / #ff5722), heavy neon glows, emoji icons (use inline SVGs), "Lorem ipsum", "Project One", "Your Name", broken local paths (/images/*.jpg), dead buttons, or fake live data presented as real.',
+    '- Clearly label any demo/sample dataset or external service requiring env vars (DB, email, Stripe, auth) — never invent unverified live URLs or fake backend responses.',
     '',
     '--- TECHNICAL BUILD REQUIREMENTS ---',
-    `Framework: ${framework === 'html' ? 'HTML / CSS / JavaScript (static site)' : 'React 18 + Vite 5 (ESM, clean modular component architecture with vite.config.js)'}`,
-    '- Put ALL styles in src/style.css (or style.css for HTML sites). Do NOT import missing per-component CSS files (e.g., ./Navbar.css).',
-    '- Include semantic HTML, SEO metadata (<title>, meta description, Open Graph tags), mobile viewport meta, accessible ARIA labels, keyboard focus rings, and a clean 404 fallback.',
-    '- Ensure full responsiveness at 390px (mobile with working collapsible nav drawer), 768px (tablet), and 1280px+ (desktop) with zero horizontal overflow.',
-    '- Implement real working interactive UI states (category filters, detail modals/drawers, form validation & realistic confirmation state, copy-to-clipboard actions, mobile menu).'
+    `Framework: ${framework === 'html' ? 'HTML / CSS / JavaScript (static site)' : 'React 18 + Vite 5 (ESM, vite.config.js)'}`,
+    '- Put ALL styles in src/style.css (or style.css for HTML sites). Do NOT import missing per-component CSS files.',
+    '- Include semantic HTML, SEO metadata, accessible ARIA labels, keyboard focus rings, responsive 390px/768px/1280px+ layouts, smooth prefers-reduced-motion transitions, and a 404 fallback.'
   ]
 
   if (isFullStack && framework !== 'html') {
-    parts.push(
-      '- Full-stack mode: Include clean Vercel Serverless Function backend routes under api/*.js (e.g., api/contact.js, api/items.js) using standard Web/Node handlers, input validation, proper HTTP status codes, and NO hardcoded secrets. Include vercel.json routing non-/api/* paths to /index.html. Clearly mark any external DB/email integration that requires env vars.'
+    headerAndRules.push(
+      '- Full-stack mode: Include clean Vercel Serverless Function backend routes under api/*.js with input validation, proper HTTP status codes, and NO hardcoded secrets, plus vercel.json routing non-/api/* paths to /index.html.'
     )
   }
 
   if (uploadedAssets.length > 0) {
-    parts.push('', '--- USER-UPLOADED ASSETS (USE THESE EXACT PATHS) ---')
+    headerAndRules.push('', '--- USER-UPLOADED ASSETS (USE THESE EXACT PATHS) ---')
     for (const a of uploadedAssets) {
-      parts.push(`- ${a.filename} -> ${a.repoPath} (${a.role || 'asset'})`)
+      headerAndRules.push(`- ${a.filename} -> ${a.repoPath} (${a.role || 'asset'})`)
     }
   }
 
   if (stockImages.length > 0) {
-    parts.push('', '--- VERIFIED REAL PHOTOGRAPHS (PREFER THESE HTTPS URLS) ---')
+    headerAndRules.push('', '--- VERIFIED REAL PHOTOGRAPHS (PREFER THESE HTTPS URLS) ---')
     for (const img of stockImages) {
-      parts.push(`- "${img.title}": ${img.url}`)
+      headerAndRules.push(`- "${img.title}": ${img.url}`)
     }
-    parts.push('Apply responsive object-fit cropping, tasteful contrast overlays where text sits over photos, descriptive alt text, and graceful fallback styling on load error.')
   }
 
-  return parts.join('\n')
+  const suffix = `\n\n${headerAndRules.join('\n')}`
+  const maxUserLen = Math.max(1000, MAX_COMPILED_PROMPT_CHARS - suffix.length)
+  const trimmedUser = userPrompt.trim().slice(0, maxUserLen)
+  return `${trimmedUser}${suffix}`
 }
 
 export function compileAgentEditPrompt({ userPrompt, uploadedAssets = [] }) {
