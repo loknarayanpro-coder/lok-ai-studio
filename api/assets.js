@@ -25,7 +25,7 @@ function stripTrackingParams(urlStr) {
 async function searchOpenverse(query, limit, signal) {
   const endpoint =
     `https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}` +
-    `&page_size=${Math.min(limit * 2, 20)}&size=large&mature=false`
+    `&page_size=${Math.min(limit * 3, 24)}&size=large&category=photograph&aspect_ratio=wide&mature=false`
 
   const res = await fetch(endpoint, {
     headers: {
@@ -48,7 +48,8 @@ async function searchOpenverse(query, limit, signal) {
     if (typeof imgUrl !== 'string' || !imgUrl.startsWith('https://')) continue
     const width = Number(item.width || 0)
     const height = Number(item.height || 0)
-    if (width && width < 500) continue
+    if (width && width < 700) continue
+    if (width && height && width < height * 1.1) continue
 
     images.push({
       id: `ov-${item.id}`,
@@ -96,7 +97,8 @@ async function searchWikimedia(query, limit, signal) {
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) continue
     const width = Number(info.width || 0)
     const height = Number(info.height || 0)
-    if (width < 500 || height < 300) continue
+    if (width < 700 || height < 420) continue
+    if (width < height * 1.1) continue
 
     const candidateUrl = stripTrackingParams(info.thumburl || info.url)
     if (!candidateUrl || !candidateUrl.startsWith('https://')) continue

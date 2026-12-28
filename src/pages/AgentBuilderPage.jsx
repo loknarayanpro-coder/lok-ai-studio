@@ -936,7 +936,7 @@ export default function AgentBuilderPage() {
       if (!isEditMode) {
         try {
           const searchQuery = extractImageSearchQuery(trimmed)
-          const stockRes = await api.searchStockImages(searchQuery, 5)
+          const stockRes = await api.searchStockImages(searchQuery, 6)
           if (Array.isArray(stockRes?.images)) {
             stockImages = stockRes.images
           }

@@ -140,9 +140,23 @@ const DEFAULT_DIRECTION = {
   layout: 'Clean sticky nav, bold editorial hero with concrete value proposition + dual CTAs, real high-resolution photography, structured feature/service grid, social proof section, interactive contact/CTA panel, and concise multi-column footer.'
 }
 
+const LAYOUT_ARCHETYPES = [
+  { id: 'editorial-split', match: /\b(portfolio|developer|designer|creative|agency|studio|architect|writer|photographer|personal)\b/i, spec: 'Editorial Split hero (giant tight-tracked headline left, framed studio photograph right) + filterable Selected Work grid with case-study modal + hairline Capabilities rows.' },
+  { id: 'asymmetric-bento', match: /\b(saas|api|platform|analytics|software|cloud|devtool|ai|startup|monitoring|b2b|crm|fintech)\b/i, spec: 'Compact detached island nav + bold left-aligned hero over live product preview + Asymmetric Bento feature grid (wide 2-col lead tile beside stacked narrow tiles, collapsing cleanly to 1 col below 768px) + pricing toggle + FAQ accordion.' },
+  { id: 'framed-gallery', match: /\b(restaurant|cafe|coffee|bistro|bakery|bar|food|dining|kitchen|hotel|resort|villa|real estate|interior|luxury|fashion|ecommerce|e-commerce|shop|store)\b/i, spec: 'Full-bleed atmospheric framed hero with subtle gradient scrim (16:10 / min-height 88dvh) + editorial split narrative + staggered 4:3 photography gallery / catalog grid + interactive drawer or reservation form.' },
+  { id: 'command-workspace', match: /\b(job\s*hunter|job\s*board|career|placement|tracker|kanban|admin|dashboard|console|portal|workspace|inventory|billing|student|lms)\b/i, spec: 'Machined sidebar command shell (256px sticky sidebar collapsing to slide-out mobile drawer below 820px) + translucent sticky topbar + 4-col KPI strip + search/filter toolbar with wrapping chips + crisp hairline table or 2-col card grid + split detail/assistant pane.' }
+]
+
+const DEFAULT_LAYOUT = { id: 'asymmetric-editorial', spec: 'Clean detached top nav + high-impact editorial hero with real photography & dual CTAs + Asymmetric Bento feature grid + alternating visual split + social proof + high-contrast closing CTA band.' }
+
 export function selectDesignDirection(userPrompt = '') {
   const text = String(userPrompt || '')
   return DESIGN_DIRECTIONS.find(d => d.match.test(text)) || DEFAULT_DIRECTION
+}
+
+export function selectLayoutArchetype(userPrompt = '') {
+  const text = String(userPrompt || '')
+  return LAYOUT_ARCHETYPES.find(l => l.match.test(text)) || DEFAULT_LAYOUT
 }
 
 export const MAX_COMPILED_PROMPT_CHARS = 30000
@@ -150,14 +164,20 @@ export const MAX_COMPILED_PROMPT_CHARS = 30000
 export function compileAgentGenerationPrompt({ userPrompt, framework, stockImages = [], uploadedAssets = [] }) {
   const isFullStack = /\b(backend|api|database|db|auth|login|signup|register|contact form|submit|server|crud|admin|store|ecommerce|e-commerce|checkout|stripe|email)\b/i.test(userPrompt)
   const direction = selectDesignDirection(userPrompt)
+  const archetype = selectLayoutArchetype(userPrompt)
   const headerAndRules = [
-    '--- ART DIRECTION & SELLABLE DESIGN SYSTEM (MUST FOLLOW) ---',
-    `Direction: ${direction.id}`,
+    '--- ART DIRECTION & $50K+ AGENCY VISUAL CRAFT (MUST FOLLOW) ---',
+    `Direction: ${direction.id} | Layout Archetype: ${archetype.id}`,
     `Typography (load via Google Fonts <link> in index.html): ${direction.fonts}`,
     `Color palette: ${direction.palette}`,
-    `Layout & UX architecture: ${direction.layout}`,
-    '- Build like a top product architect & agency charging $15,000+ — crisp hierarchy, generous spacing, hairline borders, zero clutter.',
-    '- STRICTLY BANNED: Roboto/Arial defaults, Material purple (#bb86fc), cyan/orange tutorial colors (#03dac6 / #ff5722), heavy neon glows, emoji icons (use inline SVGs), "Lorem ipsum", "Project One", "Your Name", broken local paths (/images/*.jpg), dead buttons, or fake live data presented as real.',
+    `Layout & UX architecture: ${archetype.spec}`,
+    `Section flow: ${direction.layout}`,
+    '- HAPTIC SURFACES (Double-Bezel): Frame hero previews, featured cards, and interactive panels inside nested borders — subtle outer shell (padding: 6px; border: 1px solid var(--border); border-radius: 18px) wrapping an inner core (border-radius: 12px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08)).',
+    '- PILL CTA & NESTED ICON: Style primary CTAs as clean pills (border-radius: 999px) with any trailing arrow (↗) nested in a tiny circular chip that nudges translate(2px,-1px) on hover.',
+    '- MACRO-WHITESPACE & TYPOGRAPHIC TENSION: Use generous section rhythm (padding: clamp(72px, 9vw, 124px) 0), compact tracked mono eyebrow labels above H1/H2, clamp() display scale with -0.03em tracking, and max-width 62ch on paragraphs.',
+    '- MOTION CHOREOGRAPHY (GPU-SAFE): Use cubic-bezier(0.32, 0.72, 0, 1) transitions (no linear/default ease-in-out). Animate ONLY transform and opacity. Add gentle IntersectionObserver scroll reveals (never window scroll listeners) and respect @media (prefers-reduced-motion: reduce). Apply backdrop-filter ONLY to sticky/fixed navbars or overlays.',
+    '- PHOTOGRAPHY FRAMING: Give images explicit aspect-ratio (16/10 or 4/3), width: 100%, object-fit: cover, rounded inner corners, and subtle dark gradient scrims when placing text over photos so contrast is always >= 4.5:1.',
+    '- STRICTLY BANNED: Roboto/Arial defaults, Material purple (#bb86fc), rainbow/AI-purple gradients, cyan/orange tutorial colors (#03dac6 / #ff5722), heavy neon glows, harsh black drop shadows, symmetrical boring Bootstrap 3-col monotony, emoji icons, "Lorem ipsum", "Project One", "Your Name", broken local paths (/images/*.jpg), h-screen (use min-height: 100dvh), dead buttons, or fake live data presented as real.',
     '- Clearly label any demo/sample dataset or external service requiring env vars (DB, email, Stripe, auth) — never invent unverified live URLs or fake backend responses.',
     '',
     '--- CSS-SYNC, RESET & ZERO-SLOP CONTRACT (CRITICAL) ---',
@@ -167,13 +187,13 @@ export function compileAgentGenerationPrompt({ userPrompt, framework, stockImage
     '- ALWAYS include a proper CSS reset at the top of src/style.css: *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; } a { color: inherit; text-decoration: none; } button, input, textarea, select { font-family: inherit; color: inherit; } :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } — NEVER leave native #0000EE blue links or default white browser buttons.',
     '- DO NOT use Tailwind utility classes (bg-*, text-*, flex, grid-cols-*, antialiased, etc.) anywhere in index.html or JSX unless tailwindcss is actually installed in package.json.',
     '- Every inline <svg> MUST have a valid viewBox="0 0 24 24", clean complete Lucide-style strokes (fill="none" stroke="currentColor" strokeWidth="2"), and explicit width/height.',
-    '- Mobile-first responsiveness: sidebar collapses to a slide-out drawer below 820px; add flex-wrap: wrap on filter bars/chips/action groups/footers; add min-width: 0 on flex children and overflow-wrap: anywhere on long titles; set overflow-x: hidden on body.',
-    '- Include semantic HTML, SEO metadata, accessible ARIA labels, keyboard focus rings, responsive 390px/768px/1280px+ layouts, smooth prefers-reduced-motion transitions, and a 404 fallback.',
+    '- Mobile-first responsiveness: sidebar collapses to a slide-out drawer below 820px (drawer z-index HIGHER than backdrop overlay, Escape key closes drawer, backdrop click closes drawer); add flex-wrap: wrap on filter bars/chips/action groups/footers; add min-width: 0 on flex children and overflow-wrap: anywhere on long titles; set overflow-x: hidden on body.',
+    '- Accessibility & polish: set color-scheme: dark (for dark themes so scrollbars/selects match), give EVERY <input>/<select>/<textarea> a unique id and name attribute, give copy buttons a safe fallback + clear Copied! state (2.5s), and include semantic HTML, SEO metadata, accessible ARIA labels, keyboard focus rings, responsive 390px/768px/1280px+ layouts, smooth prefers-reduced-motion transitions, and a 404 fallback.',
     '',
     '--- REAL DATA & ZERO-KEY PUBLIC APIs (WHEN RELEVANT) ---',
     '- NEVER create in-memory fake databases (global.mockStore, mockApplicationsStore) pretending to be real live backends. Use localStorage honestly for client-side bookmarks, statuses, and checklists.',
     '- For live external data without API keys, prefer real public endpoints via a Vercel Serverless Function proxy in api/*.js with Cache-Control: s-maxage=3600:',
-    '  * Remote software jobs: https://jobicy.com/api/v2/remote-jobs?count=12&industry=engineering (pure engineering, zero-key) or https://www.arbeitnow.com/api/job-board-api (zero-key) or https://remotive.com/api/remote-jobs (must attribute Remotive + ~24h delay notice)',
+    '  * Remote software jobs: https://jobicy.com/api/v2/remote-jobs?count=12&industry=engineering (best — pure engineering, zero-key) or https://www.arbeitnow.com/api/job-board-api (zero-key; filter software roles by title/tags). Avoid relying on Remotive unauthenticated endpoint alone because it caps at ~10 mixed-category jobs.',
     '  * Weather: https://api.open-meteo.com/v1/forecast | Countries: https://restcountries.com/v3.1/all | Crypto: https://api.coingecko.com/api/v3/simple/price'
   ]
 

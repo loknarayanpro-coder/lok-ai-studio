@@ -291,6 +291,8 @@ test('selectDesignDirection picks distinct sellable agency directions per catego
   assert.ok(huge.length <= 30000, `Expected <= 30000 chars, got ${huge.length}`)
 
   assert.equal(selectDesignDirection('Build a personal job hunter placement tracker dashboard').id, 'workspace')
+  assert.ok(prompt.includes('HAPTIC SURFACES (Double-Bezel)'))
+  assert.ok(prompt.includes('cubic-bezier(0.32, 0.72, 0, 1)'))
   assert.ok(prompt.includes('CSS-SYNC, RESET & ZERO-SLOP CONTRACT'))
   assert.ok(prompt.includes('jobicy.com/api/v2/remote-jobs'))
 })
