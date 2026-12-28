@@ -93,8 +93,12 @@ export default function SettingsPage() {
               <span className="kv-value is-mono">{health?.worker_host || '—'}</span>
             </div>
             <div className="kv-row">
-              <span className="kv-label">AI model</span>
+              <span className="kv-label">Chat & fallback model</span>
               <span className="kv-value is-mono">{worker?.model || '—'}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-label">Fast coding model</span>
+              <span className="kv-value is-mono">{worker?.code_model || '—'}</span>
             </div>
             <div className="kv-row">
               <span className="kv-label">Worker status</span>

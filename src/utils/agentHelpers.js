@@ -190,3 +190,66 @@ export function humanizeAgentError(err) {
     'Request failed.'
   )
 }
+
+export function buildInstantHtmlPreview(files = []) {
+  if (!Array.isArray(files) || files.length === 0) return ''
+  const byName = new Map()
+  for (const f of files) {
+    if (f && typeof f.path === 'string' && typeof f.content === 'string') {
+      byName.set(f.path.replace(/^\.?\//, ''), f.content)
+    }
+  }
+  const html = byName.get('index.html')
+  if (!html) return ''
+
+  let out = html
+  // Inline local stylesheet if generated
+  const css = byName.get('style.css') || byName.get('styles.css') || byName.get('src/style.css')
+  if (css) {
+    const inlineStyle = `<style>\n${css}\n</style>`
+    if (/<link[^>]+href=["'](?:\.\/)?(?:style|styles)\.css["'][^>]*>/i.test(out)) {
+      out = out.replace(/<link[^>]+href=["'](?:\.\/)?(?:style|styles)\.css["'][^>]*>/gi, inlineStyle)
+    } else if (/<\/head>/i.test(out)) {
+      out = out.replace(/<\/head>/i, `${inlineStyle}\n</head>`)
+    } else {
+      out = `${inlineStyle}\n${out}`
+    }
+  }
+
+  // Inline local JS if generated
+  const js = byName.get('script.js') || byName.get('app.js') || byName.get('main.js')
+  if (js) {
+    const safeJs = js.replace(/<\/script>/gi, '<\\/script>')
+    const inlineScript = `<script>\n${safeJs}\n</script>`
+    if (/<script[^>]+src=["'](?:\.\/)?(?:script|app|main)\.js["'][^>]*>\s*<\/script>/i.test(out)) {
+      out = out.replace(/<script[^>]+src=["'](?:\.\/)?(?:script|app|main)\.js["'][^>]*>\s*<\/script>/gi, inlineScript)
+    } else if (/<\/body>/i.test(out)) {
+      out = out.replace(/<\/body>/i, `${inlineScript}\n</body>`)
+    } else {
+      out = `${out}\n${inlineScript}`
+    }
+  }
+
+  return out
+}
+
+export function formatAgentToolCall(logEntry) {
+  const msg = String(logEntry?.msg || '')
+  if (/^Job queued/i.test(msg)) return { tool: 'queue_job', detail: msg }
+  if (/^Analyzing prompt|^Reading /i.test(msg)) return { tool: 'plan_architecture', detail: msg }
+  if (/^Planned /i.test(msg)) return { tool: 'write_plan', detail: msg }
+  if (/^Generated /i.test(msg)) {
+    const m = msg.match(/^Generated ([^\s(]+)/)
+    return { tool: m ? `write_file("${m[1]}")` : 'write_file', detail: msg }
+  }
+  if (/^Validated /i.test(msg)) return { tool: 'validate_project', detail: msg }
+  if (/^Created GitHub/i.test(msg)) return { tool: 'github_create_repo', detail: msg }
+  if (/^Committed /i.test(msg)) return { tool: 'git_commit_atomic', detail: msg }
+  if (/^Connected Vercel|^Vercel not/i.test(msg)) return { tool: 'connect_vercel', detail: msg }
+  if (/Build completed|No GitHub Actions|GitHub Actions build failed/i.test(msg)) return { tool: 'check_build', detail: msg }
+  if (/repair/i.test(msg)) return { tool: 'auto_repair', detail: msg }
+  if (/Deployment READY|Vercel deployment/i.test(msg)) return { tool: 'verify_deploy', detail: msg }
+  if (/cancelled/i.test(msg)) return { tool: 'cancel_job', detail: msg }
+  if (/Retrying/i.test(msg)) return { tool: 'retry_stage', detail: msg }
+  return { tool: logEntry?.level === 'error' ? 'error' : 'agent_step', detail: msg }
+}

@@ -7,6 +7,9 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Code2,
+  Copy,
+  Download,
   ExternalLink,
   FileCode2,
   FolderGit2,
@@ -23,6 +26,7 @@ import {
   Smartphone,
   Square,
   Tablet,
+  Terminal,
   Trash2,
   X
 } from 'lucide-react'
@@ -31,11 +35,13 @@ import { useStudio } from '../context/StudioContext.jsx'
 import JsonInspector from '../components/JsonInspector.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import {
+  buildInstantHtmlPreview,
   compileAgentEditPrompt,
   compileAgentGenerationPrompt,
   deriveProjectSlug,
   EXAMPLE_PROMPTS,
   extractImageSearchQuery,
+  formatAgentToolCall,
   humanizeAgentError,
   JOB_STAGE_SEQUENCE,
   mapJobStatusToStages,
@@ -124,6 +130,7 @@ export default function AgentBuilderPage() {
     removeAgentProject,
     addTrackedProject,
     openProjectIn,
+    health,
     notify
   } = useStudio()
 
@@ -137,10 +144,16 @@ export default function AgentBuilderPage() {
   const [elapsedSec, setElapsedSec] = useState(0)
 
   // Right pane UI state
-  const [rightTab, setRightTab] = useState('preview') // 'preview' | 'files' | 'history'
+  const [rightTab, setRightTab] = useState('preview') // 'preview' | 'code' | 'files' | 'history'
   const [viewport, setViewport] = useState('desktop') // 'desktop' | 'tablet' | 'mobile'
   const [iframeKey, setIframeKey] = useState(0)
   const [mobilePane, setMobilePane] = useState('chat') // 'chat' | 'preview'
+
+  // Live D1 code viewer & instant preview state
+  const [jobFiles, setJobFiles] = useState([])
+  const [jobFilesLoading, setJobFilesLoading] = useState(false)
+  const [selectedCodePath, setSelectedCodePath] = useState('')
+  const [codeCopied, setCodeCopied] = useState(false)
 
   // Status refresh state
   const [checkingStatus, setCheckingStatus] = useState(false)
@@ -202,11 +215,108 @@ export default function AgentBuilderPage() {
     }
   }, [isAnyRunning])
 
-  // Clear pending attachments when switching projects so contexts never mix
+  // Clear pending attachments & code cache when switching projects so contexts never mix
   useEffect(() => {
     setPendingAttachments([])
     setPrompt('')
+    setJobFiles([])
+    setSelectedCodePath('')
   }, [projectId])
+
+  const latestJobId = useMemo(() => {
+    if (project?.activeJobId) return project.activeJobId
+    const msgs = project?.messages || []
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i]?.jobId) return msgs[i].jobId
+    }
+    const hist = project?.buildHistory || []
+    const withJob = hist.find(h => h?.jobId)
+    return withJob?.jobId || ''
+  }, [project?.activeJobId, project?.messages, project?.buildHistory])
+
+  const loadJobFiles = useCallback(async (targetJobId) => {
+    if (!targetJobId) return []
+    setJobFilesLoading(true)
+    try {
+      const data = await api.getJob(targetJobId, true)
+      const list = Array.isArray(data?.files) ? data.files : []
+      setJobFiles(list)
+      if (list.length > 0) {
+        setSelectedCodePath(prev => (list.some(f => f.path === prev) ? prev : list[0].path))
+      }
+      return list
+    } catch {
+      return []
+    } finally {
+      setJobFilesLoading(false)
+    }
+  }, [])
+
+  // Auto-load real generated file contents from D1 whenever a job has files
+  const latestFilesCount = useMemo(() => {
+    const msgs = project?.messages || []
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (Array.isArray(msgs[i]?.files) && msgs[i].files.length > 0) {
+        return msgs[i].files.length
+      }
+    }
+    return 0
+  }, [project?.messages])
+
+  useEffect(() => {
+    if (!latestJobId || latestFilesCount === 0) return
+    if (jobFiles.length === latestFilesCount) return
+    loadJobFiles(latestJobId)
+  }, [latestJobId, latestFilesCount, jobFiles.length, loadJobFiles])
+
+  const instantPreviewHtml = useMemo(() => buildInstantHtmlPreview(jobFiles), [jobFiles])
+  const activeCodeFile = useMemo(
+    () => jobFiles.find(f => f.path === selectedCodePath) || jobFiles[0] || null,
+    [jobFiles, selectedCodePath]
+  )
+
+  const workerCodeModel = health?.worker?.code_model || ''
+  const modelPillLabel = workerCodeModel
+    ? `Qwen Coder 32B · Gemma 4`
+    : 'Gemma 4 · D1 Async'
+
+  function handleDownloadFile(file) {
+    if (!file?.content) return
+    const blob = new Blob([file.content], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = file.path.split('/').pop() || 'file.txt'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  }
+
+  function handleExportInstantHtml() {
+    if (!instantPreviewHtml) return
+    const blob = new Blob([instantPreviewHtml], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${project?.name || 'lok-site'}.html`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+    notify('Exported single-file HTML bundle.', 'success')
+  }
+
+  async function handleCopyActiveCode() {
+    if (!activeCodeFile?.content) return
+    try {
+      await navigator.clipboard.writeText(activeCodeFile.content)
+      setCodeCopied(true)
+      setTimeout(() => setCodeCopied(false), 1600)
+    } catch {
+      notify('Clipboard unavailable.', 'error')
+    }
+  }
 
   const patchAssistantMessage = useCallback((targetProjId, msgId, patch) => {
     updateAgentProject(targetProjId, curr => ({
@@ -1398,16 +1508,21 @@ export default function AgentBuilderPage() {
                 )}
 
                 {Array.isArray(msg.logs) && msg.logs.length > 0 && (
-                  <details className="agent-job-logs">
+                  <details className="agent-job-logs" open={msg.status === 'running' || msg.status === 'error'}>
                     <summary className="is-mono">
-                      Job log ({msg.logs.length}) {msg.jobId ? `· ${msg.jobId.slice(0, 12)}` : ''}
+                      <Terminal size={12} strokeWidth={1.6} />
+                      <span>Agent trace ({msg.logs.length}) {msg.jobId ? `· ${msg.jobId.slice(0, 12)}` : ''}</span>
                     </summary>
-                    <ul className="agent-job-log-list is-mono">
-                      {msg.logs.slice(-10).map((entry, i) => (
-                        <li key={i} className={`is-${entry.level || 'info'}`}>
-                          <span>{entry.msg}</span>
-                        </li>
-                      ))}
+                    <ul className="agent-tool-list is-mono">
+                      {msg.logs.slice(-12).map((entry, i) => {
+                        const call = formatAgentToolCall(entry)
+                        return (
+                          <li key={i} className={`agent-tool-row is-${entry.level || 'info'}`}>
+                            <span className="agent-tool-name">{call.tool}</span>
+                            <span className="agent-tool-detail">{call.detail}</span>
+                          </li>
+                        )
+                      })}
                     </ul>
                   </details>
                 )}
@@ -1520,6 +1635,9 @@ export default function AgentBuilderPage() {
                   <Paperclip size={15} strokeWidth={1.6} />
                   <span>Attach</span>
                 </button>
+                <span className="agent-model-chip is-mono" title="Hybrid Workers AI pipeline">
+                  {modelPillLabel}
+                </span>
                 {isRunning && (
                   <span className="agent-running-label is-mono">
                     {runningLabel || 'Working...'} {formatElapsed(elapsedSec)}
@@ -1552,8 +1670,8 @@ export default function AgentBuilderPage() {
         </form>
       </section>
 
-      {/* RIGHT PANEL: LIVE PREVIEW / FILES / HISTORY */}
-      <section className="agent-preview-pane" aria-label="Live preview and files">
+      {/* RIGHT PANEL: LIVE PREVIEW / CODE / FILES / HISTORY */}
+      <section className="agent-preview-pane" aria-label="Live preview, code, and files">
         <header className="agent-pane-head agent-preview-head">
           <div className="agent-tab-group" role="tablist">
             <button
@@ -1565,6 +1683,19 @@ export default function AgentBuilderPage() {
             >
               <Monitor size={14} strokeWidth={1.6} />
               <span>Preview</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightTab === 'code'}
+              className={`agent-tab ${rightTab === 'code' ? 'is-active' : ''}`}
+              onClick={() => {
+                setRightTab('code')
+                if (latestJobId && jobFiles.length === 0) loadJobFiles(latestJobId)
+              }}
+            >
+              <Code2 size={14} strokeWidth={1.6} />
+              <span>Code</span>
             </button>
             <button
               type="button"
@@ -1649,7 +1780,33 @@ export default function AgentBuilderPage() {
 
         <div className="agent-preview-body">
           {rightTab === 'preview' && (
-            previewUrl ? (
+            !previewUrl && instantPreviewHtml ? (
+              <div className="agent-iframe-stage">
+                <div className="agent-iframe-urlbar is-mono">
+                  <span className="agent-url-dot" aria-hidden="true" />
+                  <span className="agent-url-text">Instant preview from Cloudflare D1 ({jobFiles.length} file{jobFiles.length === 1 ? '' : 's'})</span>
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    onClick={handleExportInstantHtml}
+                    title="Export single-file HTML"
+                  >
+                    <Download size={13} strokeWidth={1.6} />
+                    <span>Export</span>
+                  </button>
+                </div>
+                <div className="agent-iframe-outer">
+                  <iframe
+                    key={`srcdoc-${iframeKey}-${jobFiles.length}`}
+                    srcDoc={instantPreviewHtml}
+                    title={`Instant preview of ${project.name}`}
+                    className="agent-iframe"
+                    style={{ width: previewFrameWidth }}
+                    sandbox="allow-scripts allow-forms"
+                  />
+                </div>
+              </div>
+            ) : previewUrl ? (
               <div className="agent-iframe-stage">
                 <div className="agent-iframe-urlbar is-mono">
                   <span className="agent-url-dot" aria-hidden="true" />
@@ -1758,6 +1915,65 @@ export default function AgentBuilderPage() {
             )
           )}
 
+          {rightTab === 'code' && (
+            <div className="agent-code-pane">
+              {jobFilesLoading ? (
+                <div className="agent-repo-empty">
+                  <Loader2 size={16} strokeWidth={1.5} className="is-spinning" />
+                  <span>Loading source files from Cloudflare D1...</span>
+                </div>
+              ) : jobFiles.length === 0 ? (
+                <div className="agent-repo-empty">
+                  <span>No generated file contents saved in D1 for this session yet.</span>
+                  {latestJobId && (
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => loadJobFiles(latestJobId)}>
+                      <RefreshCw size={13} strokeWidth={1.6} />
+                      <span>Load from D1</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="agent-code-bar">
+                    <select
+                      id="agent-code-file-select"
+                      name="codeFile"
+                      aria-label="Select generated file"
+                      className="agent-project-select is-mono"
+                      value={activeCodeFile?.path || ''}
+                      onChange={e => setSelectedCodePath(e.target.value)}
+                    >
+                      {jobFiles.map(f => (
+                        <option key={f.path} value={f.path}>{f.path}</option>
+                      ))}
+                    </select>
+                    <div className="agent-code-actions">
+                      <span className="agent-file-size is-mono">
+                        {activeCodeFile ? `${activeCodeFile.content.split('\n').length} lines` : ''}
+                      </span>
+                      <button type="button" className="btn-ghost btn-sm" onClick={handleCopyActiveCode}>
+                        {codeCopied ? <Check size={13} strokeWidth={1.8} /> : <Copy size={13} strokeWidth={1.6} />}
+                        <span>{codeCopied ? 'Copied' : 'Copy'}</span>
+                      </button>
+                      <button type="button" className="btn-ghost btn-sm" onClick={() => handleDownloadFile(activeCodeFile)}>
+                        <Download size={13} strokeWidth={1.6} />
+                        <span>Download</span>
+                      </button>
+                      {instantPreviewHtml && (
+                        <button type="button" className="btn-secondary btn-sm" onClick={handleExportInstantHtml}>
+                          <span>Export HTML</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <pre className="agent-code-pre is-mono">
+                    <code>{activeCodeFile?.content || ''}</code>
+                  </pre>
+                </>
+              )}
+            </div>
+          )}
+
           {rightTab === 'files' && (
             <div className="agent-list-pane">
               {projectFiles.length === 0 && (project.assets || []).length === 0 ? (
@@ -1768,13 +1984,33 @@ export default function AgentBuilderPage() {
                     <div className="agent-list-section">
                       <h3 className="agent-list-heading is-mono">Source files ({projectFiles.length})</h3>
                       <div className="agent-file-list">
-                        {projectFiles.map(f => (
-                          <div key={f.path} className="agent-file-row">
-                            <FileCode2 size={14} strokeWidth={1.5} />
-                            <span className="is-mono agent-file-path">{f.path}</span>
-                            <span className={`agent-file-action is-${f.action}`}>{f.action}</span>
-                          </div>
-                        ))}
+                        {projectFiles.map(f => {
+                          const hasCode = jobFiles.some(jf => jf.path === f.path)
+                          return (
+                            <button
+                              key={f.path}
+                              type="button"
+                              className={`agent-file-row ${hasCode ? 'is-clickable' : ''}`}
+                              onClick={() => {
+                                if (hasCode) {
+                                  setSelectedCodePath(f.path)
+                                  setRightTab('code')
+                                } else if (latestJobId) {
+                                  loadJobFiles(latestJobId).then(list => {
+                                    if (list.some(jf => jf.path === f.path)) {
+                                      setSelectedCodePath(f.path)
+                                      setRightTab('code')
+                                    }
+                                  })
+                                }
+                              }}
+                            >
+                              <FileCode2 size={14} strokeWidth={1.5} />
+                              <span className="is-mono agent-file-path">{f.path}</span>
+                              <span className={`agent-file-action is-${f.action}`}>{f.action}</span>
+                            </button>
+                          )
+                        })}
                       </div>
                     </div>
                   )}

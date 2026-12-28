@@ -8,11 +8,13 @@ import {
   verifySessionToken
 } from '../api/_lib/proxy.js'
 import {
+  buildInstantHtmlPreview,
   compileAgentEditPrompt,
   compileAgentGenerationPrompt,
   createEmptyAgentProject,
   deriveProjectSlug,
   extractImageSearchQuery,
+  formatAgentToolCall,
   JOB_STAGE_SEQUENCE,
   mapJobStatusToStages,
   TERMINAL_JOB_STATUSES
@@ -246,4 +248,19 @@ test('async job status mapper covers all 11 lifecycle states accurately', () => 
 
   const doneStages = mapJobStatusToStages('completed', null, 1)
   assert.equal(doneStages.completed, 'done')
+})
+
+test('buildInstantHtmlPreview inlines CSS/JS and formatAgentToolCall parses real logs', () => {
+  const preview = buildInstantHtmlPreview([
+    { path: 'index.html', content: '<!doctype html><html><head><link rel="stylesheet" href="./style.css"></head><body><h1>Hi</h1><script src="./script.js"></script></body></html>' },
+    { path: 'style.css', content: 'h1 { color: red; }' },
+    { path: 'script.js', content: 'console.log("ok")' }
+  ])
+  assert.ok(preview.includes('<style>\nh1 { color: red; }\n</style>'))
+  assert.ok(preview.includes('<script>\nconsole.log("ok")\n</script>'))
+  assert.equal(buildInstantHtmlPreview([]), '')
+
+  assert.equal(formatAgentToolCall({ msg: 'Generated index.html (11431 chars, 1/3 done).' }).tool, 'write_file("index.html")')
+  assert.equal(formatAgentToolCall({ msg: 'Planned 3 files (html): index.html, style.css, script.js' }).tool, 'write_plan')
+  assert.equal(formatAgentToolCall({ msg: 'Committed 4 files in 1 atomic commit (abc1234).' }).tool, 'git_commit_atomic')
 })

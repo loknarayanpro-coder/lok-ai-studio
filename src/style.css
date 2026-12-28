@@ -4642,3 +4642,120 @@ code {
   align-items: center;
   gap: 8px;
 }
+
+/* Antigravity Agent Tool Trace & Built-in Code Viewer */
+.agent-job-logs summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-tool-list {
+  list-style: none;
+  margin: 8px 0 2px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.agent-tool-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-page);
+  border-left: 2px solid var(--border-strong);
+}
+
+.agent-tool-row.is-error {
+  border-left-color: var(--danger);
+}
+
+.agent-tool-row.is-warning {
+  border-left-color: var(--warning);
+}
+
+.agent-tool-name {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.agent-tool-detail {
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+
+.agent-model-chip {
+  font-size: 10.5px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-page);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.agent-code-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: var(--bg-sidebar);
+}
+
+.agent-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg-card);
+  flex-wrap: wrap;
+}
+
+.agent-code-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.agent-code-pre {
+  flex: 1;
+  margin: 0;
+  padding: 14px 16px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  background-color: #0b0b0d;
+  white-space: pre;
+  tab-size: 2;
+}
+
+:root[data-theme='light'] .agent-code-pre {
+  background-color: #f6f6f8;
+}
+
+button.agent-file-row {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+button.agent-file-row:hover {
+  background-color: var(--bg-hover);
+}
+
+button.agent-file-row:last-child {
+  border-bottom: 0;
+}
