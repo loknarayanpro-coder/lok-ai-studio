@@ -325,8 +325,14 @@ export default function AgentBuilderPage() {
   )
 
   const workerCodeModel = health?.worker?.code_model || ''
+  const hasGeminiFallback = Boolean(health?.worker?.gemini_fallback_configured)
+  const hasGroqFallback = Boolean(health?.worker?.groq_fallback_configured)
+  const fallbackSuffix = [
+    hasGroqFallback ? 'Groq' : '',
+    hasGeminiFallback ? 'Gemini' : ''
+  ].filter(Boolean).join(' · ')
   const modelPillLabel = workerCodeModel
-    ? `Qwen Coder 32B · Gemma 4`
+    ? `Qwen Coder 32B${fallbackSuffix ? ` · ${fallbackSuffix}` : ' · Gemma 4'}`
     : 'Gemma 4 · D1 Async'
 
   function handleDownloadFile(file) {

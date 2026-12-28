@@ -29,6 +29,8 @@ const CAPABILITY_ROWS = [
   { key: 'repository_deletion_enabled', label: 'Repository deletion (DELETE /repos)' },
   { key: 'asset_library_enabled', label: 'Asset library (/assets)' },
   { key: 'async_jobs_enabled', label: 'Async D1 job engine (/jobs)' },
+  { key: 'gemini_fallback_configured', label: 'Gemini fallback (GEMINI_API_KEY)' },
+  { key: 'groq_fallback_configured', label: 'Groq fallback (GROQ_API_KEY)' },
   { key: 'video_embed_support', label: 'Video embed support' }
 ]
 
