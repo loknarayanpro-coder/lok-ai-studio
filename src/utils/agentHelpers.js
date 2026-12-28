@@ -97,6 +97,7 @@ export function compileAgentGenerationPrompt({ userPrompt, framework, stockImage
     `Framework: ${framework === 'html' ? 'HTML / CSS / JavaScript (static site)' : 'React 18 + Vite 5 (ESM, clean modular component architecture with vite.config.js)'}`,
     '- Make smart, cohesive design decisions tailored specifically to this product (typography pairing, calibrated color palette, clear visual hierarchy, generous spacing, refined hover/focus motion).',
     '- Avoid generic repetitive card templates, excessive purple gradients, neon glows, placeholder lorem ipsum, broken local paths like /images/project1.jpg, or dead links.',
+    '- Put ALL styles in src/style.css (or style.css for HTML sites). Do NOT import missing per-component CSS files (e.g., ./Navbar.css).',
     '- Include semantic HTML, SEO metadata (<title>, meta description, Open Graph tags), mobile viewport meta, accessible ARIA labels, keyboard focus rings, and a clean 404 fallback.',
     '- Ensure full responsiveness at 390px (mobile with working collapsible nav), 768px (tablet), and 1280px+ (desktop).',
     '- Implement real working interactive UI states (form validation & submission feedback, filters, drawers, smooth transitions honoring prefers-reduced-motion).'
