@@ -17,6 +17,7 @@ import {
   formatAgentToolCall,
   JOB_STAGE_SEQUENCE,
   mapJobStatusToStages,
+  selectDesignDirection,
   TERMINAL_JOB_STATUSES
 } from '../src/utils/agentHelpers.js'
 import {
@@ -271,4 +272,14 @@ test('buildInstantHtmlPreview inlines CSS/JS and formatAgentToolCall parses real
   assert.equal(formatAgentToolCall({ msg: 'Generated index.html (11431 chars, 1/3 done).' }).tool, 'write_file("index.html")')
   assert.equal(formatAgentToolCall({ msg: 'Planned 3 files (html): index.html, style.css, script.js' }).tool, 'write_plan')
   assert.equal(formatAgentToolCall({ msg: 'Committed 4 files in 1 atomic commit (abc1234).' }).tool, 'git_commit_atomic')
+})
+
+test('selectDesignDirection picks distinct sellable agency directions per category', () => {
+  assert.equal(selectDesignDirection('Build a fine dining Italian restaurant website').id, 'restaurant')
+  assert.equal(selectDesignDirection('Build an API monitoring SaaS landing page').id, 'saas')
+  assert.equal(selectDesignDirection('Build a luxury skincare ecommerce store').id, 'ecommerce')
+  assert.equal(selectDesignDirection('Build an independent creative developer portfolio').id, 'portfolio')
+  const prompt = compileAgentGenerationPrompt({ userPrompt: 'Build a SaaS analytics app', framework: 'react-vite' })
+  assert.ok(prompt.includes('Plus Jakarta Sans'))
+  assert.ok(prompt.includes('STRICTLY BANNED:'))
 })
