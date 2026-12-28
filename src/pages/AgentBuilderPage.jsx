@@ -593,6 +593,15 @@ export default function AgentBuilderPage() {
     const returnedRepoUrl = safeUrl(job.repo_url) || extractRepoUrl(returnedRepo) || ''
     const returnedVercel = String(job.vercel_project || (returnedRepo.includes('/') ? returnedRepo.split('/')[1] : returnedRepo) || '').trim()
     const returnedLiveUrl = safeUrl(job.live_url) || ''
+    const rawDeployStatus = String(job.deployment_status || job.deploy_status || '').trim().toLowerCase()
+    const stepSaysPending = /deployment has not started|vercel pending|not started/i.test(String(job.step || ''))
+    const isVerifiedLive = Boolean(returnedLiveUrl) && !stepSaysPending && (!rawDeployStatus || rawDeployStatus === 'ready')
+    const verifiedLiveUrl = isVerifiedLive ? returnedLiveUrl : ''
+    const derivedDeployStatus = isVerifiedLive
+      ? 'READY'
+      : rawDeployStatus
+        ? rawDeployStatus.toUpperCase()
+        : (stepSaysPending ? 'PENDING' : '')
     const filesList = Array.isArray(job.files_list) ? job.files_list : []
     const isCompleted = job.status === 'completed'
     const isFailed = job.status === 'failed'
@@ -606,9 +615,9 @@ export default function AgentBuilderPage() {
       repo: returnedRepo || curr.repo,
       repoUrl: returnedRepoUrl || curr.repoUrl,
       vercelProject: returnedVercel || curr.vercelProject,
-      liveUrl: returnedLiveUrl || curr.liveUrl,
+      liveUrl: verifiedLiveUrl || curr.liveUrl,
       lastBuildStatus: job.build_conclusion || job.build_status || curr.lastBuildStatus,
-      lastDeployStatus: isCompleted && returnedLiveUrl ? 'READY' : curr.lastDeployStatus,
+      lastDeployStatus: derivedDeployStatus || curr.lastDeployStatus,
       files: filesList.length > 0 ? mergeProjectFiles(curr.files, filesList, isEditMode ? 'updated' : 'created') : curr.files,
       buildHistory: isCompleted || isFailed
         ? [
@@ -620,8 +629,8 @@ export default function AgentBuilderPage() {
               repo: returnedRepo,
               commit: job.commit_sha || '',
               buildStatus: job.build_conclusion || job.build_status || (isCompleted ? 'completed' : 'failed'),
-              deployStatus: returnedLiveUrl ? 'READY' : '',
-              url: returnedLiveUrl
+              deployStatus: derivedDeployStatus,
+              url: verifiedLiveUrl
             },
             ...(curr.buildHistory || []).filter(h => h.jobId !== job.job_id)
           ].slice(0, 30)
@@ -633,9 +642,9 @@ export default function AgentBuilderPage() {
         repo: returnedRepo,
         vercelProject: returnedVercel,
         githubUrl: returnedRepoUrl,
-        liveUrl: returnedLiveUrl
+        liveUrl: verifiedLiveUrl
       })
-      if (returnedLiveUrl) {
+      if (verifiedLiveUrl) {
         setIframeKey(k => k + 1)
       }
     }
@@ -658,11 +667,11 @@ export default function AgentBuilderPage() {
       expired: Boolean(job.expired),
       repo: returnedRepo || prev.repo,
       repoUrl: returnedRepoUrl || prev.repoUrl,
-      liveUrl: returnedLiveUrl || prev.liveUrl,
+      liveUrl: verifiedLiveUrl || prev.liveUrl,
       commit: job.commit_sha || prev.commit,
       commitUrl: safeUrl(job.commit_url) || prev.commitUrl,
       buildStatus: job.build_conclusion || job.build_status || prev.buildStatus,
-      deployStatus: isCompleted && returnedLiveUrl ? 'READY' : prev.deployStatus,
+      deployStatus: derivedDeployStatus || prev.deployStatus,
       repairLabel: Number(job.repair_attempts || 0) > 0
         ? `Repair attempt ${job.repair_attempts}`
         : prev.repairLabel,
@@ -726,7 +735,9 @@ export default function AgentBuilderPage() {
         if (TERMINAL_JOB_STATUSES.has(job.status)) {
           if (job.status === 'completed') {
             notify(
-              job.live_url ? `Live at ${job.live_url}` : `${job.repo || 'Project'} ready.`,
+              job.live_url && !/deployment has not started|vercel pending|not started/i.test(String(job.step || ''))
+                ? `Live at ${job.live_url}`
+                : `${job.repo || 'Project'} ready on GitHub (check Deployments for live URL).`,
               'success',
               isEditMode ? 'Edit completed' : 'Website generated'
             )

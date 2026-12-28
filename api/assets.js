@@ -263,6 +263,7 @@ async function handleStockImageSearch(url) {
   const rawQuery = (url.searchParams.get('q') || '').trim().slice(0, 100)
   const limitRaw = Number(url.searchParams.get('limit') || 6)
   const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.round(limitRaw), 1), 12) : 6
+  const manualMode = url.searchParams.get('mode') === 'manual'
 
   if (!rawQuery) {
     return jsonResponse({ error: 'Search query (?q=...) is required.' }, 400)
@@ -274,7 +275,7 @@ async function handleStockImageSearch(url) {
   try {
     let images = []
 
-    // Tier 1: Official API keys when configured in Vercel environment
+    // Tier 1: Official editorial photography APIs when configured in Vercel env
     if (images.length === 0 && process.env.UNSPLASH_ACCESS_KEY) {
       images = await searchUnsplashOfficial(rawQuery, limit, controller.signal).catch(() => [])
     }
@@ -282,10 +283,16 @@ async function handleStockImageSearch(url) {
       images = await searchPexelsOfficial(rawQuery, limit, controller.signal).catch(() => [])
     }
 
-    // Tier 2: Openverse anonymous search (skip cleanly on 429 or empty)
-    if (images.length === 0) {
+    // Tier 2 (generation default): Curated HTTP-200 verified Unsplash editorial photography.
+    // Openverse/Wikimedia return off-brand CC photos (e.g. fast-food chains & highway rest stops
+    // for fine dining), so automatic website generation uses them only on explicit manual search.
+    if (images.length === 0 && !manualMode) {
+      images = pickCuratedEditorialPhotos(rawQuery, limit)
+    }
+
+    // Tier 3 (manual stock search tab only): Openverse -> Wikimedia -> curated fallback
+    if (images.length === 0 && manualMode) {
       const ov = await searchOpenverse(rawQuery, limit, controller.signal).catch(() => [])
-      // Filter out irrelevant/untitled results before accepting
       const queryTokens = rawQuery.toLowerCase().split(/\s+/).filter(t => t.length >= 4 && !['modern', 'interior', 'minimalist'].includes(t))
       const relevant = ov.filter(item => {
         const title = String(item.title || '').toLowerCase()
@@ -296,16 +303,12 @@ async function handleStockImageSearch(url) {
         images = relevant.slice(0, limit)
       }
     }
-
-    // Tier 3: Wikimedia Commons fallback (skip cleanly on cirrussearch-too-busy)
-    if (images.length === 0) {
+    if (images.length === 0 && manualMode) {
       const wm = await searchWikimedia(rawQuery, limit, controller.signal).catch(() => [])
       if (wm.length >= Math.min(3, limit)) {
         images = wm.slice(0, limit)
       }
     }
-
-    // Tier 4: Live HTTP-200 verified curated editorial Unsplash library (zero 429s, distinct slots)
     if (images.length === 0) {
       images = pickCuratedEditorialPhotos(rawQuery, limit)
     }
@@ -318,7 +321,6 @@ async function handleStockImageSearch(url) {
 
     return jsonResponse({ query: rawQuery, images: normalized })
   } catch (err) {
-    // Even if upstream network search aborts, return verified category-matched editorial photos
     return jsonResponse({
       query: rawQuery,
       images: pickCuratedEditorialPhotos(rawQuery, limit),

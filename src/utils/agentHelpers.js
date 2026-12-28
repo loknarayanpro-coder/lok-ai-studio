@@ -23,10 +23,12 @@ export function deriveProjectSlug(prompt) {
     .filter(w => w.length >= 3 && !STOP_WORDS.has(w))
     .slice(0, 3)
 
+  const suffix = Math.random().toString(36).slice(2, 6)
   if (words.length === 0) {
-    return `lok-site-${Date.now().toString(36).slice(-4)}`
+    return `lok-site-${suffix}`
   }
-  return words.join('-').slice(0, 40).replace(/-+$/, '')
+  const base = words.join('-').slice(0, 30).replace(/-+$/, '')
+  return `${base}-${suffix}`
 }
 
 export function extractImageSearchQuery(prompt) {
