@@ -31,6 +31,9 @@ export function deriveProjectSlug(prompt) {
 
 export function extractImageSearchQuery(prompt) {
   const text = String(prompt || '').toLowerCase()
+  if (text.includes('coffee') || text.includes('bakery') || text.includes('espresso')) {
+    return 'artisan coffee shop interior'
+  }
   if (text.includes('restaurant') || text.includes('cafe') || text.includes('bistro') || text.includes('food')) {
     return 'modern restaurant interior dining'
   }
@@ -39,9 +42,6 @@ export function extractImageSearchQuery(prompt) {
   }
   if (text.includes('ecommerce') || text.includes('e-commerce') || text.includes('shop') || text.includes('store') || text.includes('product')) {
     return 'minimalist product photography studio'
-  }
-  if (text.includes('coffee') || text.includes('bakery')) {
-    return 'artisan coffee shop interior'
   }
   if (text.includes('gym') || text.includes('fitness') || text.includes('workout')) {
     return 'modern fitness gym interior'

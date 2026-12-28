@@ -190,6 +190,7 @@ test('deriveProjectSlug and extractImageSearchQuery produce sensible identifiers
   assert.ok(!slug.includes(' '))
 
   assert.equal(extractImageSearchQuery('Build an Italian restaurant website'), 'modern restaurant interior dining')
+  assert.equal(extractImageSearchQuery('Build a simple one-page coffee shop website'), 'artisan coffee shop interior')
   assert.equal(extractImageSearchQuery('Minimalist developer portfolio'), 'minimalist creative workspace desk')
 })
 
