@@ -315,11 +315,21 @@ test('auditGeneratedFiles catches CSS mismatch, orphan Tailwind, missing reset, 
   assert.ok(broken.issues.some(i => i.code === 'svg_no_viewbox'))
 
   const clean = auditGeneratedFiles([
-    { path: 'index.html', content: '<!doctype html><body><div id="root"></div></body>' },
+    { path: 'index.html', content: '<!doctype html><head><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk&display=swap" rel="stylesheet"></head><body><div id="root"></div></body>' },
     { path: 'package.json', content: '{"dependencies":{"react":"^18.3.1"}}' },
-    { path: 'src/App.jsx', content: 'export default function App(){return <div className="shell card"><svg viewBox="0 0 24 24"><path d="M0 0"/></svg></div>}' },
-    { path: 'src/style.css', content: 'a { color: inherit; text-decoration: none; } .shell { display: flex; } .card { padding: 16px; }' }
+    { path: 'src/App.jsx', content: 'export default function App(){return <div className="shell card"><img src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1400&q=82" alt="Dining"/><svg viewBox="0 0 24 24"><path d="M0 0"/></svg></div>}' },
+    { path: 'src/style.css', content: 'a { color: inherit; text-decoration: none; } .shell { display: flex; } .card { padding: 16px; } @media (max-width: 820px) { .shell { flex-direction: column; } }' }
   ])
   assert.equal(clean.score, 100)
   assert.equal(clean.issues.length, 0)
+
+  const slop = auditGeneratedFiles([
+    { path: 'index.html', content: '<!doctype html><body><div id="root"></div></body>' },
+    { path: 'src/App.jsx', content: 'export default function App(){return <div className="hero"><h1>Lorem ipsum</h1><img src="/images/missing.jpg" alt="x"/></div>}' },
+    { path: 'src/style.css', content: 'a { color: inherit; } .hero { padding: 20px; }' }
+  ])
+  assert.ok(slop.issues.some(i => i.code === 'broken_local_image'))
+  assert.ok(slop.issues.some(i => i.code === 'placeholder_copy'))
+  assert.ok(slop.issues.some(i => i.code === 'missing_google_fonts'))
+  assert.ok(slop.issues.some(i => i.code === 'missing_responsive_media'))
 })

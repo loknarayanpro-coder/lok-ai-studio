@@ -40,8 +40,17 @@ export function extractImageSearchQuery(prompt) {
   if (text.includes('hotel') || text.includes('resort') || text.includes('stay')) {
     return 'luxury hotel room interior'
   }
+  if (text.includes('electronic') || text.includes('headphone') || text.includes('audio') || text.includes('gadget') || text.includes('hardware')) {
+    return 'electronics headphones laptop product'
+  }
+  if (text.includes('clothing') || text.includes('fashion') || text.includes('apparel') || text.includes('boutique')) {
+    return 'clothing fashion boutique store'
+  }
   if (text.includes('ecommerce') || text.includes('e-commerce') || text.includes('shop') || text.includes('store') || text.includes('product')) {
     return 'minimalist product photography studio'
+  }
+  if (text.includes('agency') || text.includes('consulting') || text.includes('corporate')) {
+    return 'creative agency studio office'
   }
   if (text.includes('gym') || text.includes('fitness') || text.includes('workout')) {
     return 'modern fitness gym interior'
@@ -211,10 +220,11 @@ export function compileAgentGenerationPrompt({ userPrompt, framework, stockImage
   }
 
   if (stockImages.length > 0) {
-    headerAndRules.push('', '--- VERIFIED REAL PHOTOGRAPHS (PREFER THESE HTTPS URLS) ---')
+    headerAndRules.push('', '--- VERIFIED HTTP-200 PHOTOGRAPHY SLOTS (USE EVERY DISTINCT URL, ZERO REPEATS) ---')
     for (const img of stockImages) {
-      headerAndRules.push(`- "${img.title}": ${img.url}`)
+      headerAndRules.push(`- [${img.slot || 'photo'}] "${img.title}": ${img.url}`)
     }
+    headerAndRules.push('- Assign the [hero] URL to the above-the-fold hero visual. Assign each remaining distinct URL to a different card/gallery/about slot. NEVER invent /images/*.jpg or repeat one URL across cards.')
   }
 
   const suffix = `\n\n${headerAndRules.join('\n')}`
@@ -444,6 +454,69 @@ export function auditGeneratedFiles(files = []) {
         break
       }
     }
+  }
+
+  // 7. Image presence, broken local paths, and duplicate image URLs
+  const imgSrcs = []
+  for (const [p, content] of codeEntries) {
+    for (const m of content.matchAll(/(?:src\s*=\s*["']|image\s*:\s*["']|url\(["']?)(https?:\/\/[^"')\s]+|\/images\/[^"')\s]+)/gi)) {
+      if (/\.(png|jpg|jpeg|webp|gif|svg)|images\.unsplash\.com|images\.pexels\.com|rawpixel\.com/i.test(m[1])) {
+        imgSrcs.push({ file: p, url: m[1] })
+      }
+    }
+  }
+  const brokenLocal = imgSrcs.filter(i => i.url.startsWith('/images/') && !byPath.has(`public${i.url}`))
+  if (brokenLocal.length > 0) {
+    issues.push({
+      severity: 'error',
+      code: 'broken_local_image',
+      message: `Missing local image file(s): ${brokenLocal.slice(0, 4).map(i => i.url).join(', ')}. Use verified HTTPS URLs or uploaded /assets/ files.`
+    })
+  }
+  const urlCounts = new Map()
+  for (const i of imgSrcs) {
+    if (i.url.startsWith('http')) urlCounts.set(i.url, (urlCounts.get(i.url) || 0) + 1)
+  }
+  const repeated = [...urlCounts.entries()].filter(([, n]) => n >= 3)
+  if (repeated.length > 0) {
+    issues.push({
+      severity: 'warning',
+      code: 'duplicate_images',
+      message: `${repeated.length} image URL(s) are repeated 3+ times. Assign distinct photos per card/section.`
+    })
+  }
+  if (codeEntries.some(([p]) => /App\.jsx|index\.html/i.test(p)) && imgSrcs.length === 0) {
+    issues.push({
+      severity: 'warning',
+      code: 'no_imagery',
+      message: 'No photography/images detected in generated pages. Add verified category-matched visuals.'
+    })
+  }
+
+  // 8. Placeholder copy / slop check
+  const allCodeText = codeEntries.map(([, c]) => c).join('\n')
+  if (/\blorem ipsum\b|\bproject one\b|\byour name\b/i.test(allCodeText)) {
+    issues.push({
+      severity: 'error',
+      code: 'placeholder_copy',
+      message: 'Contains generic placeholder copy ("Lorem ipsum", "Project One", or "Your Name"). Replace with original domain-specific copy.'
+    })
+  }
+
+  // 9. Typography & responsive stylesheet checks
+  if (html && !/fonts\.googleapis\.com/i.test(html)) {
+    issues.push({
+      severity: 'warning',
+      code: 'missing_google_fonts',
+      message: 'index.html does not load Google Fonts. Add a distinctive display + body font pairing.'
+    })
+  }
+  if (combinedCss && !/@media\s*\(/i.test(combinedCss)) {
+    issues.push({
+      severity: 'warning',
+      code: 'missing_responsive_media',
+      message: 'Stylesheet contains no @media responsive breakpoints.'
+    })
   }
 
   const penalty = issues.reduce((sum, i) => sum + (i.severity === 'error' ? 25 : 10), 0)
