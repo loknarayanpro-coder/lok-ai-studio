@@ -263,6 +263,55 @@ export default function AgentBuilderPage() {
     return 0
   }, [project?.messages])
 
+  // Auto-hydrate latest D1 job for an opened repo across devices/browsers
+  const hydratedReposRef = useRef(new Set())
+  useEffect(() => {
+    if (!project?.repo || latestJobId || hydratedReposRef.current.has(project.id)) return
+    hydratedReposRef.current.add(project.id)
+    api.listJobs()
+      .then(data => {
+        const list = Array.isArray(data?.jobs) ? data.jobs : []
+        const match = list.find(j => j.repo && j.repo.toLowerCase() === project.repo.toLowerCase())
+        if (!match || !mountedRef.current) return
+        const msgId = makeMsgId('ast')
+        updateAgentProject(project.id, curr => {
+          if ((curr.messages || []).some(m => m.jobId === match.job_id)) return curr
+          return {
+            ...curr,
+            messages: [
+              ...(curr.messages || []),
+              {
+                id: msgId,
+                role: 'assistant',
+                jobId: match.job_id,
+                jobStatus: match.status,
+                progress: Number(match.progress || 0),
+                status: match.status === 'completed' ? 'done' : match.status === 'failed' ? 'error' : 'paused',
+                mode: match.type === 'update' ? 'edit' : 'generate',
+                content: match.status === 'failed'
+                  ? `Failed at ${match.error_stage || match.status}: ${match.error || 'Unknown error.'}`
+                  : (match.summary || match.step || match.status),
+                error: match.error || '',
+                expired: Boolean(match.expired),
+                repo: match.repo,
+                repoUrl: match.repo_url || extractRepoUrl(match.repo),
+                liveUrl: match.live_url || '',
+                commit: match.commit_sha || '',
+                commitUrl: match.commit_url || '',
+                buildStatus: match.build_conclusion || match.build_status || '',
+                files: Array.isArray(match.files_list) ? match.files_list : [],
+                logs: Array.isArray(match.logs) ? match.logs : [],
+                stages: mapJobStatusToStages(match.status, match.error_stage, Number(match.repair_attempts || 0)),
+                raw: match,
+                createdAt: match.created_at || new Date().toISOString()
+              }
+            ]
+          }
+        })
+      })
+      .catch(() => {})
+  }, [project?.id, project?.repo, latestJobId, updateAgentProject])
+
   useEffect(() => {
     if (!latestJobId || latestFilesCount === 0) return
     if (jobFiles.length === latestFilesCount) return
@@ -363,6 +412,15 @@ export default function AgentBuilderPage() {
     const foundLiveUrl = deployInfo?.liveUrl || deployInfo?.url || ''
     const buildLabel = buildInfo?.conclusion || buildInfo?.status || ''
     const deployLabel = deployInfo?.state || ''
+    const repairError = buildInfo?.raw?.automatic_repair?.error || ''
+    const quotaHit = /4006|10,000 neurons/i.test(repairError)
+    const repairHint = quotaHit
+      ? 'Cloudflare Workers AI free daily quota (10,000 neurons) reached — resets daily at 00:00 UTC.'
+      : repairError
+
+    if (repairHint && !silent) {
+      notify(repairHint, 'warning', 'Auto-repair paused')
+    }
 
     updateAgentProject(targetProjId, curr => {
       const nextHistory = [
@@ -374,6 +432,7 @@ export default function AgentBuilderPage() {
           buildStatus: buildLabel || (statusError ? 'error' : 'unknown'),
           deployStatus: deployLabel || '',
           repairLabel: repairState?.label || '',
+          repairError: repairHint || '',
           url: foundLiveUrl || curr.liveUrl || ''
         },
         ...(curr.buildHistory || [])
@@ -1003,8 +1062,13 @@ export default function AgentBuilderPage() {
   }, [project?.messages])
 
   const previewUrl = safeUrl(project?.liveUrl)
+  const deployFailedState = ['ERROR', 'CANCELED', 'CANCELLED'].includes(String(project?.lastDeployStatus || '').toUpperCase())
   const isProtectedVercelPreview = Boolean(
-    previewUrl && /-[a-z0-9]{9}-[a-z0-9-]+-projects\.vercel\.app/i.test(previewUrl)
+    previewUrl && (
+      deployFailedState ||
+      /-[a-z0-9]{9}-[a-z0-9-]+-projects\.vercel\.app/i.test(previewUrl) ||
+      /-[a-z0-9]{9}\.vercel\.app\/?$/i.test(previewUrl)
+    )
   )
   const previewFrameWidth = viewport === 'mobile' ? '390px' : viewport === 'tablet' ? '768px' : '100%'
 
@@ -2073,6 +2137,11 @@ export default function AgentBuilderPage() {
                           </a>
                         )}
                       </div>
+                      {entry.repairError && (
+                        <p className="agent-msg-text is-error-text" style={{ fontSize: '12px' }}>
+                          Auto-repair: {entry.repairError}
+                        </p>
+                      )}
                     </div>
                   ))}
                 </div>
