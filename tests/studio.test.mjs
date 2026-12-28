@@ -209,7 +209,7 @@ test('createEmptyAgentProject isolates project arrays and prompts include assets
     stockImages: [{ title: 'Cafe', url: 'https://example.com/cafe.jpg' }],
     uploadedAssets: [{ filename: 'logo.svg', repoPath: '/assets/logo.svg', role: 'logo' }]
   })
-  assert.ok(genPrompt.includes('React + Vite'))
+  assert.ok(genPrompt.includes('React 18 + Vite 5'))
   assert.ok(genPrompt.includes('/assets/logo.svg'))
   assert.ok(genPrompt.includes('https://example.com/cafe.jpg'))
 
@@ -219,6 +219,14 @@ test('createEmptyAgentProject isolates project arrays and prompts include assets
   })
   assert.ok(editPrompt.includes('Make header darker'))
   assert.ok(editPrompt.includes('/assets/banner.webp'))
+
+  const fullStackPrompt = compileAgentGenerationPrompt({
+    userPrompt: 'Build a SaaS dashboard with login auth, backend API, and contact form',
+    framework: 'react-vite'
+  })
+  assert.ok(fullStackPrompt.includes('Full-stack mode:'))
+  assert.ok(fullStackPrompt.includes('api/*.js'))
+  assert.ok(fullStackPrompt.includes('vercel.json'))
 })
 
 test('async job status mapper covers all 11 lifecycle states accurately', () => {

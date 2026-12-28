@@ -89,17 +89,24 @@ export function createEmptyAgentProject(overrides = {}) {
 }
 
 export function compileAgentGenerationPrompt({ userPrompt, framework, stockImages = [], uploadedAssets = [] }) {
+  const isFullStack = /\b(backend|api|database|db|auth|login|signup|register|contact form|submit|server|crud|admin|store|ecommerce|e-commerce|checkout|stripe|email)\b/i.test(userPrompt)
   const parts = [
     userPrompt.trim(),
     '',
     '--- AUTONOMOUS BUILD REQUIREMENTS ---',
-    `Framework: ${framework === 'html' ? 'HTML / CSS / JavaScript (static site)' : 'React + Vite (clean modular component architecture)'}`,
+    `Framework: ${framework === 'html' ? 'HTML / CSS / JavaScript (static site)' : 'React 18 + Vite 5 (ESM, clean modular component architecture with vite.config.js)'}`,
     '- Make smart, cohesive design decisions tailored specifically to this product (typography pairing, calibrated color palette, clear visual hierarchy, generous spacing, refined hover/focus motion).',
-    '- Avoid generic repetitive card templates, excessive purple gradients, neon glows, placeholder lorem ipsum, or dead links.',
+    '- Avoid generic repetitive card templates, excessive purple gradients, neon glows, placeholder lorem ipsum, broken local paths like /images/project1.jpg, or dead links.',
     '- Include semantic HTML, SEO metadata (<title>, meta description, Open Graph tags), mobile viewport meta, accessible ARIA labels, keyboard focus rings, and a clean 404 fallback.',
     '- Ensure full responsiveness at 390px (mobile with working collapsible nav), 768px (tablet), and 1280px+ (desktop).',
     '- Implement real working interactive UI states (form validation & submission feedback, filters, drawers, smooth transitions honoring prefers-reduced-motion).'
   ]
+
+  if (isFullStack && framework !== 'html') {
+    parts.push(
+      '- Full-stack mode: Include clean Vercel Serverless Function backend routes under api/*.js (e.g., api/contact.js, api/items.js) using standard Web/Node handlers, input validation, proper HTTP status codes, and NO hardcoded secrets. Include vercel.json routing non-/api/* paths to /index.html. Clearly mark any external DB/email integration that requires env vars.'
+    )
+  }
 
   if (uploadedAssets.length > 0) {
     parts.push('', '--- USER-UPLOADED ASSETS (USE THESE EXACT PATHS) ---')
