@@ -35,6 +35,7 @@ import { useStudio } from '../context/StudioContext.jsx'
 import JsonInspector from '../components/JsonInspector.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import {
+  auditGeneratedFiles,
   buildInstantHtmlPreview,
   compileAgentEditPrompt,
   compileAgentGenerationPrompt,
@@ -319,6 +320,7 @@ export default function AgentBuilderPage() {
   }, [latestJobId, latestFilesCount, jobFiles.length, loadJobFiles])
 
   const instantPreviewHtml = useMemo(() => buildInstantHtmlPreview(jobFiles), [jobFiles])
+  const qaAudit = useMemo(() => auditGeneratedFiles(jobFiles), [jobFiles])
   const activeCodeFile = useMemo(
     () => jobFiles.find(f => f.path === selectedCodePath) || jobFiles[0] || null,
     [jobFiles, selectedCodePath]
@@ -2046,6 +2048,41 @@ export default function AgentBuilderPage() {
 
           {rightTab === 'files' && (
             <div className="agent-list-pane">
+              {jobFiles.length > 0 && (
+                <div className={`agent-qa-panel ${qaAudit.issues.length === 0 ? 'is-clean' : qaAudit.issues.some(i => i.severity === 'error') ? 'is-error' : 'is-warn'}`}>
+                  <div className="agent-qa-head">
+                    <span className="is-mono agent-qa-title">
+                      Self-QA Score: {qaAudit.score}/100
+                      {qaAudit.totalClasses > 0 ? ` · ${qaAudit.totalClasses - qaAudit.missingClasses.length}/${qaAudit.totalClasses} CSS classes matched` : ''}
+                    </span>
+                    {qaAudit.issues.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => {
+                          const fixList = qaAudit.issues.map(i => `- ${i.message}`).join('\n')
+                          setPrompt(`Fix these static QA issues in the project without removing existing features:\n${fixList}`)
+                          setMobilePane('chat')
+                          textareaRef.current?.focus()
+                        }}
+                      >
+                        Queue fix in chat
+                      </button>
+                    )}
+                  </div>
+                  {qaAudit.issues.length === 0 ? (
+                    <p className="agent-qa-ok">All static checks passed (CSS coverage, reset, no orphan Tailwind, valid SVG viewBox, no mock stores).</p>
+                  ) : (
+                    <ul className="agent-qa-list">
+                      {qaAudit.issues.map((issue, idx) => (
+                        <li key={`${issue.code}-${idx}`} className={`agent-qa-item is-${issue.severity}`}>
+                          {issue.message}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
               {projectFiles.length === 0 && (project.assets || []).length === 0 ? (
                 <div className="agent-repo-empty">No files recorded in this session yet.</div>
               ) : (

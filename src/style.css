@@ -4768,3 +4768,68 @@ button.agent-file-row:hover {
 button.agent-file-row:last-child {
   border-bottom: 0;
 }
+
+.agent-qa-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-card);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.agent-qa-panel.is-clean {
+  border-color: var(--positive-border);
+  background-color: var(--positive-bg);
+}
+
+.agent-qa-panel.is-warn {
+  border-color: var(--warning-border);
+  background-color: var(--warning-bg);
+}
+
+.agent-qa-panel.is-error {
+  border-color: var(--danger-border);
+  background-color: var(--danger-bg);
+}
+
+.agent-qa-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.agent-qa-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.agent-qa-ok {
+  margin: 0;
+  font-size: 12px;
+  color: var(--positive);
+}
+
+.agent-qa-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.agent-qa-item.is-error {
+  color: var(--danger);
+}
+
+.agent-qa-item.is-warning {
+  color: var(--warning);
+}

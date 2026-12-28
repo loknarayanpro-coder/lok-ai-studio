@@ -289,4 +289,35 @@ test('selectDesignDirection picks distinct sellable agency directions per catego
 
   const huge = compileAgentGenerationPrompt({ userPrompt: 'x'.repeat(40000), framework: 'react-vite' })
   assert.ok(huge.length <= 30000, `Expected <= 30000 chars, got ${huge.length}`)
+
+  assert.equal(selectDesignDirection('Build a personal job hunter placement tracker dashboard').id, 'workspace')
+  assert.ok(prompt.includes('CSS-SYNC, RESET & ZERO-SLOP CONTRACT'))
+  assert.ok(prompt.includes('jobicy.com/api/v2/remote-jobs'))
+})
+
+test('auditGeneratedFiles catches CSS mismatch, orphan Tailwind, missing reset, and mock stores', async () => {
+  const { auditGeneratedFiles } = await import('../src/utils/agentHelpers.js')
+  const broken = auditGeneratedFiles([
+    { path: 'index.html', content: '<!doctype html><body class="bg-carbon text-ink antialiased"></body>' },
+    { path: 'package.json', content: '{"dependencies":{"react":"^18.3.1"}}' },
+    { path: 'src/App.jsx', content: 'import "./Missing.css"\nexport default function App(){return <div className="dashboard-layout sidebar nav-btn"><svg><path d="M0 0"/></svg></div>}' },
+    { path: 'src/style.css', content: '.unrelated { color: red; }' },
+    { path: 'api/applications.js', content: 'global.mockApplicationsStore = []' }
+  ])
+  assert.ok(broken.score <= 40, `Expected low score for broken files, got ${broken.score}`)
+  assert.ok(broken.issues.some(i => i.code === 'css_mismatch'))
+  assert.ok(broken.issues.some(i => i.code === 'orphan_tailwind'))
+  assert.ok(broken.issues.some(i => i.code === 'missing_link_reset'))
+  assert.ok(broken.issues.some(i => i.code === 'missing_css_import'))
+  assert.ok(broken.issues.some(i => i.code === 'mock_backend_store'))
+  assert.ok(broken.issues.some(i => i.code === 'svg_no_viewbox'))
+
+  const clean = auditGeneratedFiles([
+    { path: 'index.html', content: '<!doctype html><body><div id="root"></div></body>' },
+    { path: 'package.json', content: '{"dependencies":{"react":"^18.3.1"}}' },
+    { path: 'src/App.jsx', content: 'export default function App(){return <div className="shell card"><svg viewBox="0 0 24 24"><path d="M0 0"/></svg></div>}' },
+    { path: 'src/style.css', content: 'a { color: inherit; text-decoration: none; } .shell { display: flex; } .card { padding: 16px; }' }
+  ])
+  assert.equal(clean.score, 100)
+  assert.equal(clean.issues.length, 0)
 })

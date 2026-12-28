@@ -90,6 +90,13 @@ export function createEmptyAgentProject(overrides = {}) {
 
 const DESIGN_DIRECTIONS = [
   {
+    id: 'workspace',
+    match: /\b(job\s*hunter|job\s*board|career|placement|tracker|kanban|crm|admin|dashboard|console|portal|workspace|inventory|billing|student|lms|analytics\s*app)\b/i,
+    fonts: 'Plus Jakarta Sans (display/headings, 600/700, tight -0.025em) + Inter (body, 400/500/600) + JetBrains Mono (metrics/status/IDs)',
+    palette: 'Deep carbon #0b0c0f, sidebar #0e1015, card #13161d, raised #1a1e27, hairline rgba(242,244,248,0.08), crisp ink #f2f4f8, secondary #9ba3b2, electric cobalt #4f8cff, semantic emerald #34d399 / amber #fbbf24 / rose #f87171',
+    layout: 'Fixed 256px sticky sidebar (collapses into slide-out mobile drawer below 820px with hamburger button + overlay), sticky translucent top header, 4-column KPI summary strip, live data notice banner, filter/search toolbar with wrapping chips, clean data table or 2-column card grid, interactive split-pane assistant/detail view, and localStorage persistence for user statuses/checklists.'
+  },
+  {
     id: 'restaurant',
     match: /\b(restaurant|cafe|coffee|bistro|bakery|bar|food|dining|kitchen|pizza|sushi|tea)\b/i,
     fonts: 'Cormorant Garamond (display, 500/600) + Inter (body, 400/500) + JetBrains Mono (prices/hours)',
@@ -153,10 +160,21 @@ export function compileAgentGenerationPrompt({ userPrompt, framework, stockImage
     '- STRICTLY BANNED: Roboto/Arial defaults, Material purple (#bb86fc), cyan/orange tutorial colors (#03dac6 / #ff5722), heavy neon glows, emoji icons (use inline SVGs), "Lorem ipsum", "Project One", "Your Name", broken local paths (/images/*.jpg), dead buttons, or fake live data presented as real.',
     '- Clearly label any demo/sample dataset or external service requiring env vars (DB, email, Stripe, auth) — never invent unverified live URLs or fake backend responses.',
     '',
-    '--- TECHNICAL BUILD REQUIREMENTS ---',
+    '--- CSS-SYNC, RESET & ZERO-SLOP CONTRACT (CRITICAL) ---',
     `Framework: ${framework === 'html' ? 'HTML / CSS / JavaScript (static site)' : 'React 18 + Vite 5 (ESM, vite.config.js)'}`,
     '- Put ALL styles in src/style.css (or style.css for HTML sites). Do NOT import missing per-component CSS files.',
-    '- Include semantic HTML, SEO metadata, accessible ARIA labels, keyboard focus rings, responsive 390px/768px/1280px+ layouts, smooth prefers-reduced-motion transitions, and a 404 fallback.'
+    '- EVERY single className / class token used in index.html, src/App.jsx, and src/components/*.jsx MUST have a matching rule defined in src/style.css (0% unstyled fallback tolerance).',
+    '- ALWAYS include a proper CSS reset at the top of src/style.css: *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; } a { color: inherit; text-decoration: none; } button, input, textarea, select { font-family: inherit; color: inherit; } :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } — NEVER leave native #0000EE blue links or default white browser buttons.',
+    '- DO NOT use Tailwind utility classes (bg-*, text-*, flex, grid-cols-*, antialiased, etc.) anywhere in index.html or JSX unless tailwindcss is actually installed in package.json.',
+    '- Every inline <svg> MUST have a valid viewBox="0 0 24 24", clean complete Lucide-style strokes (fill="none" stroke="currentColor" strokeWidth="2"), and explicit width/height.',
+    '- Mobile-first responsiveness: sidebar collapses to a slide-out drawer below 820px; add flex-wrap: wrap on filter bars/chips/action groups/footers; add min-width: 0 on flex children and overflow-wrap: anywhere on long titles; set overflow-x: hidden on body.',
+    '- Include semantic HTML, SEO metadata, accessible ARIA labels, keyboard focus rings, responsive 390px/768px/1280px+ layouts, smooth prefers-reduced-motion transitions, and a 404 fallback.',
+    '',
+    '--- REAL DATA & ZERO-KEY PUBLIC APIs (WHEN RELEVANT) ---',
+    '- NEVER create in-memory fake databases (global.mockStore, mockApplicationsStore) pretending to be real live backends. Use localStorage honestly for client-side bookmarks, statuses, and checklists.',
+    '- For live external data without API keys, prefer real public endpoints via a Vercel Serverless Function proxy in api/*.js with Cache-Control: s-maxage=3600:',
+    '  * Remote software jobs: https://jobicy.com/api/v2/remote-jobs?count=12&industry=engineering (pure engineering, zero-key) or https://www.arbeitnow.com/api/job-board-api (zero-key) or https://remotive.com/api/remote-jobs (must attribute Remotive + ~24h delay notice)',
+    '  * Weather: https://api.open-meteo.com/v1/forecast | Countries: https://restcountries.com/v3.1/all | Crypto: https://api.coingecko.com/api/v3/simple/price'
   ]
 
   if (isFullStack && framework !== 'html') {
@@ -189,7 +207,8 @@ export function compileAgentEditPrompt({ userPrompt, uploadedAssets = [] }) {
   const parts = [
     userPrompt.trim(),
     '',
-    'Make targeted edits to the existing project files only. Preserve all unrelated features, sections, routes, and styles.'
+    'Make targeted edits to the existing project files only. Preserve all unrelated features, sections, routes, and styles.',
+    'Quality rules: Define CSS rules in src/style.css (or style.css) for EVERY new className you add. Never emit Tailwind classes unless tailwindcss is in package.json. Keep a/button/input CSS resets intact, keep mobile wrapping at 390px, use clean viewBox="0 0 24 24" inline SVGs, and never replace real APIs or honest labels with fake mock stores.'
   ]
 
   if (uploadedAssets.length > 0) {
@@ -302,6 +321,119 @@ export function buildInstantHtmlPreview(files = []) {
   }
 
   return out
+}
+
+export function auditGeneratedFiles(files = []) {
+  if (!Array.isArray(files) || files.length === 0) {
+    return { score: 0, totalClasses: 0, missingClasses: [], issues: [] }
+  }
+
+  const byPath = new Map()
+  for (const f of files) {
+    if (f && typeof f.path === 'string' && typeof f.content === 'string') {
+      byPath.set(f.path.replace(/^\.?\//, ''), f.content)
+    }
+  }
+
+  const issues = []
+  const cssEntries = [...byPath.entries()].filter(([p]) => /\.css$/i.test(p))
+  const combinedCss = cssEntries.map(([, c]) => c).join('\n')
+  const pkgRaw = byPath.get('package.json') || ''
+  const hasTailwind = /"tailwindcss"\s*:/.test(pkgRaw)
+
+  // 1. CSS class synchronization check across JSX/TSX/HTML
+  const codeEntries = [...byPath.entries()].filter(([p]) => /\.(jsx|tsx|html)$/i.test(p))
+  const usedClasses = new Set()
+  for (const [, content] of codeEntries) {
+    for (const m of content.matchAll(/class(?:Name)?\s*=\s*"([^"]+)"/g)) {
+      for (const tok of m[1].split(/\s+/)) {
+        if (/^[a-zA-Z][a-zA-Z0-9_-]{1,}$/.test(tok)) usedClasses.add(tok)
+      }
+    }
+  }
+  const missingClasses = hasTailwind
+    ? []
+    : [...usedClasses].filter(cls => !new RegExp(`\\.${cls.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-zA-Z0-9_-])`).test(combinedCss))
+
+  if (usedClasses.size > 0 && missingClasses.length > 0 && !hasTailwind) {
+    const coverage = Math.round(((usedClasses.size - missingClasses.length) / usedClasses.size) * 100)
+    if (coverage < 85) {
+      issues.push({
+        severity: coverage < 50 ? 'error' : 'warning',
+        code: 'css_mismatch',
+        message: `Stylesheet only covers ${coverage}% of static classes (${missingClasses.length} missing: ${missingClasses.slice(0, 8).join(', ')}${missingClasses.length > 8 ? '…' : ''}).`
+      })
+    }
+  }
+
+  // 2. Orphan Tailwind utility leak in index.html
+  const html = byPath.get('index.html') || ''
+  if (!hasTailwind && /class="[^"]*\b(bg-|text-|antialiased|flex-col|grid-cols-|px-|py-)[^"]*"/.test(html)) {
+    issues.push({
+      severity: 'error',
+      code: 'orphan_tailwind',
+      message: 'index.html uses Tailwind utility classes without tailwindcss installed in package.json.'
+    })
+  }
+
+  // 3. CSS reset & link/button styling guard
+  if (combinedCss && !/a\s*\{[^}]*color\s*:\s*inherit/i.test(combinedCss)) {
+    issues.push({
+      severity: 'warning',
+      code: 'missing_link_reset',
+      message: 'Stylesheet may be missing `a { color: inherit; text-decoration: none; }`, risking default blue browser links on dark themes.'
+    })
+  }
+
+  // 4. Dangling local CSS imports
+  for (const [p, content] of codeEntries) {
+    if (!/\.(jsx|tsx)$/i.test(p)) continue
+    const dir = p.includes('/') ? p.slice(0, p.lastIndexOf('/') + 1) : ''
+    for (const m of content.matchAll(/import\s+['"](\.\/[^'"]+\.css)['"]/g)) {
+      const target = `${dir}${m[1].replace(/^\.\//, '')}`
+      if (!byPath.has(target)) {
+        issues.push({
+          severity: 'error',
+          code: 'missing_css_import',
+          message: `${p} imports missing stylesheet ${m[1]}.`
+        })
+      }
+    }
+  }
+
+  // 5. Mock in-memory store pretending to be a DB
+  for (const [p, content] of byPath.entries()) {
+    if (/^api\//.test(p) && /global\.mock[A-Za-z0-9_]*Store/i.test(content)) {
+      issues.push({
+        severity: 'warning',
+        code: 'mock_backend_store',
+        message: `${p} uses an in-memory mock store (data resets on cold start). Prefer a real public API or honest localStorage tracker.`
+      })
+    }
+  }
+
+  // 6. Malformed inline SVG check
+  for (const [p, content] of codeEntries) {
+    for (const m of content.matchAll(/<svg\b([^>]*)>/gi)) {
+      if (!/viewBox\s*=/i.test(m[1])) {
+        issues.push({
+          severity: 'warning',
+          code: 'svg_no_viewbox',
+          message: `${p} contains an inline <svg> without a viewBox attribute.`
+        })
+        break
+      }
+    }
+  }
+
+  const penalty = issues.reduce((sum, i) => sum + (i.severity === 'error' ? 25 : 10), 0)
+  const score = Math.max(0, 100 - penalty)
+  return {
+    score,
+    totalClasses: usedClasses.size,
+    missingClasses,
+    issues
+  }
 }
 
 export function formatAgentToolCall(logEntry) {
