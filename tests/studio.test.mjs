@@ -268,6 +268,10 @@ test('buildInstantHtmlPreview inlines CSS/JS and formatAgentToolCall parses real
   assert.ok(preview.includes('<style>\nh1 { color: red; }\n</style>'))
   assert.ok(preview.includes('<script>\nconsole.log("ok")\n</script>'))
   assert.equal(buildInstantHtmlPreview([]), '')
+  assert.equal(buildInstantHtmlPreview([
+    { path: 'index.html', content: '<script type="module" src="/src/main.jsx"></script>' },
+    { path: 'src/App.jsx', content: 'export default function App(){ return null }' }
+  ]), '')
 
   assert.equal(formatAgentToolCall({ msg: 'Generated index.html (11431 chars, 1/3 done).' }).tool, 'write_file("index.html")')
   assert.equal(formatAgentToolCall({ msg: 'Planned 3 files (html): index.html, style.css, script.js' }).tool, 'write_plan')

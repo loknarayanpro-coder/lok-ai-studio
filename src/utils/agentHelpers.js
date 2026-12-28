@@ -268,6 +268,11 @@ export function buildInstantHtmlPreview(files = []) {
   const html = byName.get('index.html')
   if (!html) return ''
 
+  // React/Vite JSX entrypoints cannot execute raw inside srcdoc iframes — wait for live deploy URL
+  if (/src=["'][^"']*\/?src\/main\.(?:jsx|tsx|ts)["']/i.test(html) || byName.has('src/App.jsx') || byName.has('src/App.tsx')) {
+    return ''
+  }
+
   let out = html
   // Inline local stylesheet if generated
   const css = byName.get('style.css') || byName.get('styles.css') || byName.get('src/style.css')
