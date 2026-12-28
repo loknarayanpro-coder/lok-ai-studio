@@ -505,13 +505,27 @@ export default function AgentBuilderPage() {
 
     let assetsUploaded = false
     let stepCount = 0
+    let transientRetries = 0
 
     try {
       while (mountedRef.current && stepCount < MAX_JOB_STEPS) {
         if (controller.signal.aborted) break
         stepCount += 1
 
-        const job = await api.stepJob(jobId, controller.signal)
+        let job
+        try {
+          job = await api.stepJob(jobId, controller.signal)
+          transientRetries = 0
+        } catch (stepErr) {
+          const isTransient = stepErr?.code === 'TIMEOUT' || stepErr?.code === 'NETWORK_ERROR'
+          if (isTransient && transientRetries < 1 && !controller.signal.aborted) {
+            transientRetries += 1
+            setRunningLabel('Reconnecting to job...')
+            await new Promise(r => setTimeout(r, 1500))
+            continue
+          }
+          throw stepErr
+        }
         if (!mountedRef.current) break
 
         syncJobSnapshotToProject(targetProjId, msgId, job, { isEditMode })
@@ -562,12 +576,20 @@ export default function AgentBuilderPage() {
         try {
           const snapshot = await api.getJob(jobId)
           syncJobSnapshotToProject(targetProjId, msgId, snapshot, { isEditMode })
+          if (!TERMINAL_JOB_STATUSES.has(snapshot.status)) {
+            patchAssistantMessage(targetProjId, msgId, prev => ({
+              ...prev,
+              status: 'paused',
+              error: msg,
+              content: `Paused: ${msg}. Progress is saved in Cloudflare D1 — click Resume job to continue.`
+            }))
+          }
         } catch {
           patchAssistantMessage(targetProjId, msgId, prev => ({
             ...prev,
-            status: 'error',
+            status: 'paused',
             error: msg,
-            content: `Connection interrupted: ${msg}. Your job is persisted on Cloudflare D1 — click Retry to resume.`
+            content: `Connection interrupted: ${msg}. Your job is persisted on Cloudflare D1 — click Resume job to continue.`
           }))
         }
         notify(msg, 'error', 'Job interrupted')
@@ -642,8 +664,10 @@ export default function AgentBuilderPage() {
   async function handleRetryFailedJob(msg) {
     if (!msg?.jobId || isAnyRunning || !project) return
     try {
-      const retried = await api.retryJob(msg.jobId)
-      syncJobSnapshotToProject(project.id, msg.id, retried, { isEditMode: msg.mode === 'edit' })
+      if (msg.jobStatus === 'failed' || msg.status === 'error') {
+        const retried = await api.retryJob(msg.jobId)
+        syncJobSnapshotToProject(project.id, msg.id, retried, { isEditMode: msg.mode === 'edit' })
+      }
       runJobLoop({
         targetProjId: project.id,
         msgId: msg.id,
@@ -1269,9 +1293,11 @@ export default function AgentBuilderPage() {
                   <div className="agent-stages" aria-label="Build progress">
                     {stageItems.map(stage => {
                       if (stage.status === 'skipped') return null
+                      const isActiveNow = stage.status === 'active' && isRunning
+                      const displayStatus = stage.status === 'active' && !isRunning ? 'pending' : stage.status
                       return (
-                        <span key={stage.id} className={`agent-stage is-${stage.status}`}>
-                          {stage.status === 'active' && <Loader2 size={11} strokeWidth={2} className="is-spinning" />}
+                        <span key={stage.id} className={`agent-stage is-${displayStatus}`}>
+                          {isActiveNow && <Loader2 size={11} strokeWidth={2} className="is-spinning" />}
                           {stage.status === 'done' && <Check size={11} strokeWidth={2.2} />}
                           {stage.status === 'failed' && <AlertCircle size={11} strokeWidth={2} />}
                           <span>{stage.label}</span>
@@ -1386,7 +1412,7 @@ export default function AgentBuilderPage() {
                   </details>
                 )}
 
-                {msg.status === 'error' && msg.jobId && !msg.expired && (
+                {(msg.status === 'error' || msg.status === 'paused' || (msg.jobId && !isRunning && msg.jobStatus && msg.jobStatus !== 'completed')) && msg.jobId && !msg.expired && (
                   <div className="agent-retry-row">
                     <button
                       type="button"
@@ -1395,7 +1421,7 @@ export default function AgentBuilderPage() {
                       onClick={() => handleRetryFailedJob(msg)}
                     >
                       <RefreshCw size={13} strokeWidth={1.6} />
-                      <span>Retry from failed stage</span>
+                      <span>{msg.status === 'error' || msg.jobStatus === 'failed' ? 'Retry from failed stage' : 'Resume job'}</span>
                     </button>
                   </div>
                 )}

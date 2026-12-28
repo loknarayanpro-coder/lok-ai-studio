@@ -61,7 +61,7 @@ export async function POST(request) {
     return forwardToWorker(`/jobs/${encodeURIComponent(jobId)}/${action}`, {
       method: 'POST',
       includeAdminKey: true,
-      timeoutMs: action === 'step' ? 95000 : 20000
+      timeoutMs: action === 'step' ? 140000 : 20000
     })
   }
 

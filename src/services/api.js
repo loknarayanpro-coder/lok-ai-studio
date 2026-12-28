@@ -198,7 +198,7 @@ export const api = {
     return request('/api/generate', {
       method: 'POST',
       body: { action: 'step', jobId },
-      timeoutMs: 100000,
+      timeoutMs: 150000,
       signal
     })
   },
