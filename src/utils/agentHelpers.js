@@ -82,6 +82,7 @@ export function createEmptyAgentProject(overrides = {}) {
     buildHistory: [],
     lastBuildStatus: '',
     lastDeployStatus: '',
+    activeJobId: '',
     createdAt: now,
     updatedAt: now
   }
@@ -133,6 +134,52 @@ export function compileAgentEditPrompt({ userPrompt, uploadedAssets = [] }) {
   }
 
   return parts.join('\n')
+}
+
+export const JOB_STAGE_SEQUENCE = [
+  { id: 'queued', label: 'Queued' },
+  { id: 'analyzing', label: 'Analyzing' },
+  { id: 'generating', label: 'Generating' },
+  { id: 'creating_files', label: 'Validating' },
+  { id: 'uploading', label: 'Uploading' },
+  { id: 'deploying', label: 'Deploying' },
+  { id: 'building', label: 'Building' },
+  { id: 'repairing', label: 'Repairing' },
+  { id: 'testing', label: 'Testing' },
+  { id: 'completed', label: 'Completed' }
+]
+
+export const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed'])
+
+export function mapJobStatusToStages(status, errorStage = null, repairAttempts = 0) {
+  const order = [
+    'queued', 'analyzing', 'generating', 'creating_files',
+    'uploading', 'deploying', 'building', 'repairing', 'testing', 'completed'
+  ]
+  const effective = status === 'failed' && errorStage ? errorStage : status
+  const activeIdx = order.indexOf(effective)
+  const map = {}
+  for (let i = 0; i < order.length; i++) {
+    const id = order[i]
+    if (id === 'repairing' && repairAttempts === 0 && status !== 'repairing' && errorStage !== 'repairing') {
+      map[id] = 'skipped'
+      continue
+    }
+    if (status === 'completed') {
+      map[id] = 'done'
+    } else if (status === 'failed') {
+      if (i < activeIdx) map[id] = 'done'
+      else if (i === activeIdx) map[id] = 'failed'
+      else map[id] = 'pending'
+    } else if (activeIdx >= 0) {
+      if (i < activeIdx) map[id] = 'done'
+      else if (i === activeIdx) map[id] = 'active'
+      else map[id] = 'pending'
+    } else {
+      map[id] = 'pending'
+    }
+  }
+  return map
 }
 
 export function humanizeAgentError(err) {

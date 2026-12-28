@@ -28,6 +28,7 @@ const CAPABILITY_ROWS = [
   { key: 'repository_listing_enabled', label: 'Repository listing (/repos)' },
   { key: 'repository_deletion_enabled', label: 'Repository deletion (DELETE /repos)' },
   { key: 'asset_library_enabled', label: 'Asset library (/assets)' },
+  { key: 'async_jobs_enabled', label: 'Async D1 job engine (/jobs)' },
   { key: 'video_embed_support', label: 'Video embed support' }
 ]
 

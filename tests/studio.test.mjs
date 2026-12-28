@@ -12,7 +12,10 @@ import {
   compileAgentGenerationPrompt,
   createEmptyAgentProject,
   deriveProjectSlug,
-  extractImageSearchQuery
+  extractImageSearchQuery,
+  JOB_STAGE_SEQUENCE,
+  mapJobStatusToStages,
+  TERMINAL_JOB_STATUSES
 } from '../src/utils/agentHelpers.js'
 import {
   deriveRepairState,
@@ -213,4 +216,33 @@ test('createEmptyAgentProject isolates project arrays and prompts include assets
   })
   assert.ok(editPrompt.includes('Make header darker'))
   assert.ok(editPrompt.includes('/assets/banner.webp'))
+})
+
+test('async job status mapper covers all 11 lifecycle states accurately', () => {
+  const requiredIds = [
+    'queued', 'analyzing', 'generating', 'creating_files',
+    'uploading', 'deploying', 'building', 'repairing', 'testing', 'completed'
+  ]
+  assert.deepEqual(JOB_STAGE_SEQUENCE.map(s => s.id), requiredIds)
+  assert.equal(TERMINAL_JOB_STATUSES.has('completed'), true)
+  assert.equal(TERMINAL_JOB_STATUSES.has('failed'), true)
+  assert.equal(TERMINAL_JOB_STATUSES.has('generating'), false)
+
+  const genStages = mapJobStatusToStages('generating')
+  assert.equal(genStages.queued, 'done')
+  assert.equal(genStages.analyzing, 'done')
+  assert.equal(genStages.generating, 'active')
+  assert.equal(genStages.uploading, 'pending')
+  assert.equal(genStages.repairing, 'skipped')
+
+  const failedStages = mapJobStatusToStages('failed', 'uploading')
+  assert.equal(failedStages.creating_files, 'done')
+  assert.equal(failedStages.uploading, 'failed')
+  assert.equal(failedStages.building, 'pending')
+
+  const repairStages = mapJobStatusToStages('repairing', null, 1)
+  assert.equal(repairStages.repairing, 'active')
+
+  const doneStages = mapJobStatusToStages('completed', null, 1)
+  assert.equal(doneStages.completed, 'done')
 })

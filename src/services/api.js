@@ -159,8 +159,64 @@ export const api = {
   generateWebsite(payload, signal) {
     return request('/api/generate', {
       method: 'POST',
-      body: payload,
+      body: { ...payload, action: 'legacy' },
       timeoutMs: 185000,
+      signal
+    })
+  },
+
+  createJob(payload, signal) {
+    return request('/api/generate', {
+      method: 'POST',
+      body: { ...payload, action: 'create' },
+      timeoutMs: 25000,
+      signal
+    })
+  },
+
+  listJobs(signal) {
+    return request('/api/generate', {
+      method: 'GET',
+      timeoutMs: 20000,
+      signal,
+      retries: 1
+    })
+  },
+
+  getJob(jobId, includeFiles = false, signal) {
+    const qs = new URLSearchParams({ jobId })
+    if (includeFiles) qs.set('includeFiles', '1')
+    return request(`/api/generate?${qs.toString()}`, {
+      method: 'GET',
+      timeoutMs: 20000,
+      signal,
+      retries: 1
+    })
+  },
+
+  stepJob(jobId, signal) {
+    return request('/api/generate', {
+      method: 'POST',
+      body: { action: 'step', jobId },
+      timeoutMs: 100000,
+      signal
+    })
+  },
+
+  retryJob(jobId, signal) {
+    return request('/api/generate', {
+      method: 'POST',
+      body: { action: 'retry', jobId },
+      timeoutMs: 25000,
+      signal
+    })
+  },
+
+  cancelJob(jobId, signal) {
+    return request('/api/generate', {
+      method: 'POST',
+      body: { action: 'cancel', jobId },
+      timeoutMs: 20000,
       signal
     })
   },

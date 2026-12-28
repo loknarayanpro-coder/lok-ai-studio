@@ -36,7 +36,10 @@ import {
   deriveProjectSlug,
   EXAMPLE_PROMPTS,
   extractImageSearchQuery,
-  humanizeAgentError
+  humanizeAgentError,
+  JOB_STAGE_SEQUENCE,
+  mapJobStatusToStages,
+  TERMINAL_JOB_STATUSES
 } from '../utils/agentHelpers.js'
 import {
   deriveRepairState,
@@ -59,17 +62,11 @@ import {
   validateImageFile
 } from '../utils/media.js'
 
-const STAGE_LABELS = [
-  { id: 'analyzing', label: 'Analyzing' },
-  { id: 'assets', label: 'Adding Assets' },
-  { id: 'generating', label: 'Coding' },
-  { id: 'building', label: 'Building' },
-  { id: 'repairing', label: 'Repairing' },
-  { id: 'ready', label: 'Ready' }
-]
+const STAGE_LABELS = JOB_STAGE_SEQUENCE
 
 const MAX_POLL_CYCLES = 10
 const POLL_INTERVAL_MS = 8000
+const MAX_JOB_STEPS = 45
 
 function formatElapsed(sec) {
   const m = Math.floor(sec / 60)
@@ -163,6 +160,8 @@ export default function AgentBuilderPage() {
   const pollTimerRef = useRef(null)
   const timerRef = useRef(null)
   const mountedRef = useRef(true)
+  const resumedJobsRef = useRef(new Set())
+  const activeJobIdRef = useRef('')
 
   const isRunning = Boolean(runningProjectId && runningProjectId === projectId)
   const isAnyRunning = Boolean(runningProjectId)
@@ -399,11 +398,260 @@ export default function AgentBuilderPage() {
   }
 
   function handleCancelRun() {
+    const jid = activeJobIdRef.current || project?.activeJobId
     if (abortRef.current) {
       abortRef.current.abort()
     }
     if (pollTimerRef.current) {
       clearTimeout(pollTimerRef.current)
+    }
+    if (jid) {
+      api.cancelJob(jid).catch(() => {})
+    }
+  }
+
+  const syncJobSnapshotToProject = useCallback((targetProjId, msgId, job, { isEditMode = false } = {}) => {
+    if (!job || !job.job_id) return
+    const returnedRepo = String(job.repo || '').trim()
+    const returnedRepoUrl = safeUrl(job.repo_url) || extractRepoUrl(returnedRepo) || ''
+    const returnedVercel = String(job.vercel_project || (returnedRepo.includes('/') ? returnedRepo.split('/')[1] : returnedRepo) || '').trim()
+    const returnedLiveUrl = safeUrl(job.live_url) || ''
+    const filesList = Array.isArray(job.files_list) ? job.files_list : []
+    const isCompleted = job.status === 'completed'
+    const isFailed = job.status === 'failed'
+
+    updateAgentProject(targetProjId, curr => ({
+      ...curr,
+      activeJobId: isCompleted || isFailed ? '' : job.job_id,
+      name: !isEditMode && (returnedVercel || job.project_name) && curr.name === 'Untitled project'
+        ? (returnedVercel || job.project_name)
+        : (returnedVercel || curr.name),
+      repo: returnedRepo || curr.repo,
+      repoUrl: returnedRepoUrl || curr.repoUrl,
+      vercelProject: returnedVercel || curr.vercelProject,
+      liveUrl: returnedLiveUrl || curr.liveUrl,
+      lastBuildStatus: job.build_conclusion || job.build_status || curr.lastBuildStatus,
+      lastDeployStatus: isCompleted && returnedLiveUrl ? 'READY' : curr.lastDeployStatus,
+      files: filesList.length > 0 ? mergeProjectFiles(curr.files, filesList, isEditMode ? 'updated' : 'created') : curr.files,
+      buildHistory: isCompleted || isFailed
+        ? [
+            {
+              id: makeMsgId('hist'),
+              timestamp: new Date().toISOString(),
+              action: job.type || (isEditMode ? 'edit' : 'generate'),
+              jobId: job.job_id,
+              repo: returnedRepo,
+              commit: job.commit_sha || '',
+              buildStatus: job.build_conclusion || job.build_status || (isCompleted ? 'completed' : 'failed'),
+              deployStatus: returnedLiveUrl ? 'READY' : '',
+              url: returnedLiveUrl
+            },
+            ...(curr.buildHistory || []).filter(h => h.jobId !== job.job_id)
+          ].slice(0, 30)
+        : curr.buildHistory
+    }))
+
+    if (isCompleted && returnedRepo) {
+      addTrackedProject({
+        repo: returnedRepo,
+        vercelProject: returnedVercel,
+        githubUrl: returnedRepoUrl,
+        liveUrl: returnedLiveUrl
+      })
+      if (returnedLiveUrl) {
+        setIframeKey(k => k + 1)
+      }
+    }
+
+    const stages = mapJobStatusToStages(job.status, job.error_stage, Number(job.repair_attempts || 0))
+    const statusText = isCompleted
+      ? (job.summary || (returnedRepo ? `Completed and saved to ${returnedRepo}.` : 'Job completed.'))
+      : isFailed
+        ? `Failed at ${job.error_stage || job.status}: ${job.error || 'Unknown error.'}`
+        : (job.step || job.status)
+
+    patchAssistantMessage(targetProjId, msgId, prev => ({
+      ...prev,
+      jobId: job.job_id,
+      jobStatus: job.status,
+      progress: Number(job.progress || 0),
+      status: isCompleted ? 'done' : isFailed ? 'error' : 'running',
+      content: statusText,
+      error: isFailed ? (job.error || 'Job failed.') : '',
+      expired: Boolean(job.expired),
+      repo: returnedRepo || prev.repo,
+      repoUrl: returnedRepoUrl || prev.repoUrl,
+      liveUrl: returnedLiveUrl || prev.liveUrl,
+      commit: job.commit_sha || prev.commit,
+      commitUrl: safeUrl(job.commit_url) || prev.commitUrl,
+      buildStatus: job.build_conclusion || job.build_status || prev.buildStatus,
+      deployStatus: isCompleted && returnedLiveUrl ? 'READY' : prev.deployStatus,
+      repairLabel: Number(job.repair_attempts || 0) > 0
+        ? `Repair attempt ${job.repair_attempts}`
+        : prev.repairLabel,
+      files: filesList.length > 0 ? filesList : prev.files,
+      logs: Array.isArray(job.logs) ? job.logs : prev.logs,
+      stages,
+      raw: job
+    }))
+  }, [addTrackedProject, patchAssistantMessage, updateAgentProject])
+
+  const runJobLoop = useCallback(async ({ targetProjId, msgId, jobId, isEditMode = false, attachmentsToUpload = [] }) => {
+    const controller = new AbortController()
+    abortRef.current = controller
+    activeJobIdRef.current = jobId
+    setRunningProjectId(targetProjId)
+    setRunningLabel('Processing job...')
+
+    let assetsUploaded = false
+    let stepCount = 0
+
+    try {
+      while (mountedRef.current && stepCount < MAX_JOB_STEPS) {
+        if (controller.signal.aborted) break
+        stepCount += 1
+
+        const job = await api.stepJob(jobId, controller.signal)
+        if (!mountedRef.current) break
+
+        syncJobSnapshotToProject(targetProjId, msgId, job, { isEditMode })
+        setRunningLabel(job.step || job.status)
+
+        // Upload attached images once the GitHub repo exists
+        if (!assetsUploaded && attachmentsToUpload.length > 0 && job.repo) {
+          assetsUploaded = true
+          const uploaded = await uploadAttachmentsToRepo(job.repo, attachmentsToUpload)
+          if (uploaded.length > 0) {
+            updateAgentProject(targetProjId, curr => ({
+              ...curr,
+              assets: [
+                ...uploaded.map(({ contentBase64, svgText, ...rest }) => rest),
+                ...(curr.assets || [])
+              ]
+            }))
+          }
+        }
+
+        if (TERMINAL_JOB_STATUSES.has(job.status)) {
+          if (job.status === 'completed') {
+            notify(
+              job.live_url ? `Live at ${job.live_url}` : `${job.repo || 'Project'} ready.`,
+              'success',
+              isEditMode ? 'Edit completed' : 'Website generated'
+            )
+          } else {
+            notify(job.error || 'Job failed.', 'error', 'Generation failed')
+          }
+          break
+        }
+
+        const waitMs = Math.max(150, Math.min(Number(job.poll_after_ms || 1200), 8000))
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(resolve, waitMs)
+          controller.signal.addEventListener('abort', () => {
+            clearTimeout(t)
+            reject(Object.assign(new Error('Request cancelled'), { code: 'ABORTED' }))
+          }, { once: true })
+        })
+      }
+    } catch (err) {
+      const cancelled = err?.code === 'ABORTED'
+      if (!cancelled) {
+        const msg = humanizeAgentError(err)
+        // Fetch durable state from D1 so UI reflects true persisted status
+        try {
+          const snapshot = await api.getJob(jobId)
+          syncJobSnapshotToProject(targetProjId, msgId, snapshot, { isEditMode })
+        } catch {
+          patchAssistantMessage(targetProjId, msgId, prev => ({
+            ...prev,
+            status: 'error',
+            error: msg,
+            content: `Connection interrupted: ${msg}. Your job is persisted on Cloudflare D1 — click Retry to resume.`
+          }))
+        }
+        notify(msg, 'error', 'Job interrupted')
+      } else {
+        patchAssistantMessage(targetProjId, msgId, prev => ({
+          ...prev,
+          status: 'cancelled',
+          content: 'Job cancelled. Any generated files remain saved in D1.'
+        }))
+      }
+    } finally {
+      activeJobIdRef.current = ''
+      abortRef.current = null
+      if (mountedRef.current) {
+        setRunningProjectId('')
+        setRunningLabel('')
+      }
+    }
+  }, [notify, patchAssistantMessage, syncJobSnapshotToProject, updateAgentProject])
+
+  // Resume persisted active job automatically on page reload or project switch
+  useEffect(() => {
+    const activeJobId = project?.activeJobId
+    if (!activeJobId || runningProjectId || resumedJobsRef.current.has(activeJobId)) return
+    resumedJobsRef.current.add(activeJobId)
+
+    let cancelled = false
+    api.getJob(activeJobId)
+      .then(job => {
+        if (cancelled || !mountedRef.current || !job?.job_id) return
+        const existingMsg = (project.messages || []).find(m => m.jobId === activeJobId)
+        const targetMsgId = existingMsg?.id || makeMsgId('ast')
+        if (!existingMsg) {
+          updateAgentProject(project.id, curr => ({
+            ...curr,
+            messages: [
+              ...(curr.messages || []),
+              {
+                id: targetMsgId,
+                role: 'assistant',
+                jobId: activeJobId,
+                mode: job.type === 'update' ? 'edit' : 'generate',
+                content: job.step || 'Resuming job...',
+                status: 'running',
+                stages: mapJobStatusToStages(job.status, job.error_stage, Number(job.repair_attempts || 0)),
+                files: job.files_list || [],
+                logs: job.logs || [],
+                progress: Number(job.progress || 0),
+                createdAt: job.created_at || new Date().toISOString()
+              }
+            ]
+          }))
+        }
+        syncJobSnapshotToProject(project.id, targetMsgId, job, { isEditMode: job.type === 'update' })
+        if (!TERMINAL_JOB_STATUSES.has(job.status) && !job.expired) {
+          runJobLoop({
+            targetProjId: project.id,
+            msgId: targetMsgId,
+            jobId: activeJobId,
+            isEditMode: job.type === 'update'
+          })
+        }
+      })
+      .catch(() => {
+        updateAgentProject(project.id, { activeJobId: '' })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [project?.activeJobId, project?.id, project?.messages, runJobLoop, runningProjectId, syncJobSnapshotToProject, updateAgentProject])
+
+  async function handleRetryFailedJob(msg) {
+    if (!msg?.jobId || isAnyRunning || !project) return
+    try {
+      const retried = await api.retryJob(msg.jobId)
+      syncJobSnapshotToProject(project.id, msg.id, retried, { isEditMode: msg.mode === 'edit' })
+      runJobLoop({
+        targetProjId: project.id,
+        msgId: msg.id,
+        jobId: msg.jobId,
+        isEditMode: msg.mode === 'edit'
+      })
+    } catch (err) {
+      notify(humanizeAgentError(err), 'error', 'Retry failed')
     }
   }
 
@@ -451,19 +699,14 @@ export default function AgentBuilderPage() {
       role: 'assistant',
       mode: isEditMode ? 'edit' : 'generate',
       content: isEditMode
-        ? `Applying changes to ${project.repo}...`
-        : 'Starting autonomous build...',
+        ? `Queuing edit job for ${project.repo}...`
+        : 'Queuing autonomous build job...',
       status: 'running',
-      stages: {
-        analyzing: 'active',
-        assets: isEditMode ? 'skipped' : 'pending',
-        generating: 'pending',
-        building: 'pending',
-        repairing: 'pending',
-        ready: 'pending'
-      },
+      progress: 2,
+      stages: mapJobStatusToStages('queued'),
       files: [],
       stockImages: [],
+      logs: [],
       raw: null,
       error: '',
       createdAt: new Date().toISOString()
@@ -472,7 +715,7 @@ export default function AgentBuilderPage() {
     setPrompt('')
     setPendingAttachments([])
     setRunningProjectId(targetProjId)
-    setRunningLabel(isEditMode ? 'Editing repo...' : 'Finding assets...')
+    setRunningLabel(isEditMode ? 'Queuing edit job...' : 'Finding assets...')
 
     updateAgentProject(targetProjId, curr => ({
       ...curr,
@@ -482,27 +725,17 @@ export default function AgentBuilderPage() {
       messages: [...(curr.messages || []), userMsg, assistantMsg]
     }))
 
-    const controller = new AbortController()
-    abortRef.current = controller
+    const idempotencyKey = `${targetProjId}:${trimmed.slice(0, 48).replace(/\s+/g, '_')}:${Date.now().toString(36)}`
 
     try {
-      if (!isEditMode) {
-        // --- NEW WEBSITE GENERATION ---
-        let stockImages = []
-        patchAssistantMessage(targetProjId, assistantMsgId, {
-          stages: {
-            analyzing: 'done',
-            assets: 'active',
-            generating: 'pending',
-            building: 'pending',
-            repairing: 'pending',
-            ready: 'pending'
-          }
-        })
+      let stockImages = []
+      let compiledPrompt = ''
+      let slug = deriveProjectSlug(trimmed)
 
+      if (!isEditMode) {
         try {
           const searchQuery = extractImageSearchQuery(trimmed)
-          const stockRes = await api.searchStockImages(searchQuery, 5, controller.signal)
+          const stockRes = await api.searchStockImages(searchQuery, 5)
           if (Array.isArray(stockRes?.images)) {
             stockImages = stockRes.images
           }
@@ -510,245 +743,57 @@ export default function AgentBuilderPage() {
           // Graceful fallback if image provider times out
         }
 
-        const compiledPrompt = compileAgentGenerationPrompt({
+        compiledPrompt = compileAgentGenerationPrompt({
           userPrompt: trimmed,
           framework: project.framework || 'react-vite',
           stockImages,
           uploadedAssets: attachmentsToSend
         })
 
-        setRunningLabel('Generating website...')
         patchAssistantMessage(targetProjId, assistantMsgId, {
-          content: stockImages.length > 0
-            ? `Found ${stockImages.length} real reference photos. Generating project files via Worker...`
-            : 'Generating project files via Worker...',
           stockImages,
-          stages: {
-            analyzing: 'done',
-            assets: stockImages.length > 0 ? 'done' : 'skipped',
-            generating: 'active',
-            building: 'pending',
-            repairing: 'pending',
-            ready: 'pending'
-          }
+          content: stockImages.length > 0
+            ? `Found ${stockImages.length} real reference photos. Creating persistent job...`
+            : 'Creating persistent job...'
         })
-
-        const slug = deriveProjectSlug(trimmed)
-        const data = await api.generateWebsite(
-          {
-            prompt: compiledPrompt,
-            projectName: slug,
-            framework: project.framework || 'react-vite'
-          },
-          controller.signal
-        )
-
-        const returnedRepo = String(firstValue(data, ['repo', 'repository', 'fullName', 'full_name', 'github.repo']) || '').trim()
-        const returnedRepoUrl = safeUrl(firstValue(data, ['repoUrl', 'repo_url', 'githubUrl', 'github_url', 'github.url'])) || extractRepoUrl(returnedRepo) || ''
-        const returnedVercel = String(firstValue(data, ['vercelProject', 'vercel_project', 'project', 'projectName', 'project_name']) || (returnedRepo.includes('/') ? returnedRepo.split('/')[1] : returnedRepo || slug)).trim()
-        const returnedLiveUrl = safeUrl(firstValue(data, ['liveUrl', 'live_url', 'deploymentUrl', 'deployment_url', 'url'])) || ''
-        const returnedFiles = normalizeFilesList(firstValue(data, ['files', 'generatedFiles', 'generated_files', 'createdFiles']))
-        const summaryText = firstValue(data, ['summary', 'message']) || (
-          returnedRepo
-            ? `Generated and pushed ${returnedFiles.length > 0 ? `${returnedFiles.length} files` : 'project'} to ${returnedRepo}.`
-            : 'Website generation completed.'
-        )
-
-        let uploadedAssets = []
-        if (returnedRepo && attachmentsToSend.length > 0) {
-          setRunningLabel('Uploading assets...')
-          uploadedAssets = await uploadAttachmentsToRepo(returnedRepo, attachmentsToSend)
-        }
-
-        if (returnedRepo) {
-          addTrackedProject({
-            repo: returnedRepo,
-            vercelProject: returnedVercel,
-            githubUrl: returnedRepoUrl,
-            liveUrl: returnedLiveUrl
-          })
-        }
-
-        updateAgentProject(targetProjId, curr => ({
-          ...curr,
-          name: returnedVercel || curr.name,
-          repo: returnedRepo || curr.repo,
-          repoUrl: returnedRepoUrl || curr.repoUrl,
-          vercelProject: returnedVercel || curr.vercelProject,
-          liveUrl: returnedLiveUrl || curr.liveUrl,
-          files: mergeProjectFiles(curr.files, returnedFiles, 'created'),
-          assets: [
-            ...uploadedAssets.map(({ contentBase64, svgText, ...rest }) => rest),
-            ...(curr.assets || [])
-          ],
-          buildHistory: [
-            {
-              id: makeMsgId('hist'),
-              timestamp: new Date().toISOString(),
-              action: 'generate',
-              repo: returnedRepo,
-              buildStatus: firstValue(data, ['buildStatus', 'build_status']) || 'pending',
-              deployStatus: firstValue(data, ['deploymentStatus', 'deployment_status']) || (returnedLiveUrl ? 'READY' : 'pending'),
-              url: returnedLiveUrl
-            },
-            ...(curr.buildHistory || [])
-          ].slice(0, 30)
-        }))
-
-        patchAssistantMessage(targetProjId, assistantMsgId, {
-          status: 'done',
-          content: String(summaryText),
-          repo: returnedRepo,
-          repoUrl: returnedRepoUrl,
-          liveUrl: returnedLiveUrl,
-          files: returnedFiles,
-          raw: data,
-          stages: {
-            analyzing: 'done',
-            assets: stockImages.length > 0 || uploadedAssets.length > 0 ? 'done' : 'skipped',
-            generating: 'done',
-            building: returnedRepo ? 'active' : 'skipped',
-            repairing: 'pending',
-            ready: returnedLiveUrl ? 'done' : 'pending'
-          }
-        })
-
-        if (returnedLiveUrl) {
-          setIframeKey(k => k + 1)
-        }
-
-        if (returnedRepo) {
-          notify(`Project created: ${returnedRepo}`, 'success', 'Website generated')
-          await checkLiveStatus({
-            targetProjId,
-            repo: returnedRepo,
-            vercelProject: returnedVercel,
-            msgId: assistantMsgId,
-            silent: true
-          })
-          pollUntilSettled(targetProjId, returnedRepo, returnedVercel, assistantMsgId, 1)
-        } else {
-          notify('Generation finished.', 'success', 'Website generated')
-        }
       } else {
-        // --- TARGETED CHAT EDIT ON EXISTING REPO ---
-        let uploadedAssets = []
-        if (attachmentsToSend.length > 0) {
-          setRunningLabel('Uploading assets...')
-          uploadedAssets = await uploadAttachmentsToRepo(project.repo, attachmentsToSend)
-        }
-
-        setRunningLabel('Applying edits...')
-        patchAssistantMessage(targetProjId, assistantMsgId, {
-          stages: {
-            analyzing: 'done',
-            assets: uploadedAssets.length > 0 ? 'done' : 'skipped',
-            generating: 'active',
-            building: 'pending',
-            repairing: 'pending',
-            ready: 'pending'
-          }
-        })
-
-        const editPrompt = compileAgentEditPrompt({
+        compiledPrompt = compileAgentEditPrompt({
           userPrompt: trimmed,
-          uploadedAssets
+          uploadedAssets: attachmentsToSend
         })
-
-        const data = await api.updateProject(
-          {
-            repo: project.repo,
-            prompt: editPrompt
-          },
-          controller.signal
-        )
-
-        const updatedFiles = normalizeFilesList(firstValue(data, ['updatedFiles', 'updated_files', 'files', 'changedFiles', 'changed_files']))
-        const commitSha = firstValue(data, ['commit', 'commitSha', 'commit_sha', 'sha'])
-        const commitStr = typeof commitSha === 'string' ? commitSha : commitSha?.sha || ''
-        const commitUrl = safeUrl(firstValue(data, ['commitUrl', 'commit_url', 'html_url'])) || ''
-        const returnedLiveUrl = safeUrl(firstValue(data, ['liveUrl', 'live_url', 'deploymentUrl', 'deployment_url', 'url'])) || ''
-        const summaryText = firstValue(data, ['summary', 'message']) || (
-          updatedFiles.length > 0
-            ? `Updated ${updatedFiles.length} file${updatedFiles.length === 1 ? '' : 's'} in ${project.repo}.`
-            : `Committed changes to ${project.repo}.`
-        )
-
-        updateAgentProject(targetProjId, curr => ({
-          ...curr,
-          liveUrl: returnedLiveUrl || curr.liveUrl || '',
-          files: mergeProjectFiles(curr.files, updatedFiles, 'updated'),
-          assets: [
-            ...uploadedAssets.map(({ contentBase64, svgText, ...rest }) => rest),
-            ...(curr.assets || [])
-          ],
-          buildHistory: [
-            {
-              id: makeMsgId('hist'),
-              timestamp: new Date().toISOString(),
-              action: 'edit',
-              repo: project.repo,
-              commit: commitStr,
-              buildStatus: firstValue(data, ['buildStatus', 'build_status']) || 'pending',
-              deployStatus: firstValue(data, ['deploymentStatus', 'deployment_status']) || '',
-              url: returnedLiveUrl || curr.liveUrl || ''
-            },
-            ...(curr.buildHistory || [])
-          ].slice(0, 30)
-        }))
-
-        patchAssistantMessage(targetProjId, assistantMsgId, {
-          status: 'done',
-          content: String(summaryText),
-          repo: project.repo,
-          repoUrl: project.repoUrl || extractRepoUrl(project.repo),
-          liveUrl: returnedLiveUrl || project.liveUrl,
-          commit: commitStr,
-          commitUrl,
-          files: updatedFiles,
-          raw: data,
-          stages: {
-            analyzing: 'done',
-            assets: uploadedAssets.length > 0 ? 'done' : 'skipped',
-            generating: 'done',
-            building: 'active',
-            repairing: 'pending',
-            ready: returnedLiveUrl ? 'done' : 'pending'
-          }
-        })
-
-        notify(`Edits pushed to ${project.repo}.`, 'success', 'Changes applied')
-        await checkLiveStatus({
-          targetProjId,
-          repo: project.repo,
-          vercelProject: project.vercelProject,
-          msgId: assistantMsgId,
-          silent: true
-        })
-        pollUntilSettled(targetProjId, project.repo, project.vercelProject, assistantMsgId, 1)
       }
-    } catch (err) {
-      const cancelled = err?.code === 'ABORTED'
-      const msg = cancelled ? 'Request cancelled.' : humanizeAgentError(err)
-      patchAssistantMessage(targetProjId, assistantMsgId, {
-        status: cancelled ? 'cancelled' : 'error',
-        content: cancelled ? 'Generation cancelled before completion.' : `Failed: ${msg}`,
-        error: cancelled ? '' : msg,
-        raw: err?.data || null,
-        stages: {
-          analyzing: 'done',
-          assets: isEditMode ? 'skipped' : 'done',
-          generating: 'failed',
-          building: 'pending',
-          repairing: 'pending',
-          ready: 'pending'
-        }
+
+      const job = await api.createJob({
+        type: isEditMode ? 'update' : 'generate',
+        prompt: compiledPrompt,
+        ...(isEditMode ? { repo: project.repo } : { projectName: slug, framework: project.framework || 'react-vite' }),
+        idempotencyKey
       })
-      if (!cancelled) {
-        notify(msg, 'error', isEditMode ? 'Edit failed' : 'Generation failed')
+
+      if (!job?.job_id) {
+        throw new Error('Job engine did not return a job ID.')
       }
-    } finally {
-      abortRef.current = null
+
+      resumedJobsRef.current.add(job.job_id)
+      syncJobSnapshotToProject(targetProjId, assistantMsgId, job, { isEditMode })
+
+      await runJobLoop({
+        targetProjId,
+        msgId: assistantMsgId,
+        jobId: job.job_id,
+        isEditMode,
+        attachmentsToUpload: attachmentsToSend
+      })
+    } catch (err) {
+      const msg = humanizeAgentError(err)
+      patchAssistantMessage(targetProjId, assistantMsgId, {
+        status: 'error',
+        content: `Failed to queue job: ${msg}`,
+        error: msg,
+        raw: err?.data || null,
+        stages: mapJobStatusToStages('failed', 'queued')
+      })
+      notify(msg, 'error', isEditMode ? 'Edit failed' : 'Generation failed')
       if (mountedRef.current) {
         setRunningProjectId('')
         setRunningLabel('')
@@ -1314,6 +1359,44 @@ export default function AgentBuilderPage() {
                         <ExternalLink size={11} strokeWidth={1.6} />
                       </a>
                     )}
+                  </div>
+                )}
+
+                {Number.isFinite(msg.progress) && msg.progress > 0 && msg.progress < 100 && (
+                  <div className="agent-progress-wrap" aria-label={`Progress ${msg.progress}%`}>
+                    <div className="agent-progress-track">
+                      <div className="agent-progress-fill" style={{ width: `${Math.min(100, Math.max(2, msg.progress))}%` }} />
+                    </div>
+                    <span className="agent-progress-pct is-mono">{msg.progress}%</span>
+                  </div>
+                )}
+
+                {Array.isArray(msg.logs) && msg.logs.length > 0 && (
+                  <details className="agent-job-logs">
+                    <summary className="is-mono">
+                      Job log ({msg.logs.length}) {msg.jobId ? `· ${msg.jobId.slice(0, 12)}` : ''}
+                    </summary>
+                    <ul className="agent-job-log-list is-mono">
+                      {msg.logs.slice(-10).map((entry, i) => (
+                        <li key={i} className={`is-${entry.level || 'info'}`}>
+                          <span>{entry.msg}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+
+                {msg.status === 'error' && msg.jobId && !msg.expired && (
+                  <div className="agent-retry-row">
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      disabled={isAnyRunning}
+                      onClick={() => handleRetryFailedJob(msg)}
+                    >
+                      <RefreshCw size={13} strokeWidth={1.6} />
+                      <span>Retry from failed stage</span>
+                    </button>
                   </div>
                 )}
 

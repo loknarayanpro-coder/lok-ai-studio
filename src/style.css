@@ -4574,3 +4574,71 @@ code {
     font-size: 12px;
   }
 }
+
+/* Persistent async D1 job progress bar & logs */
+.agent-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-progress-track {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background-color: var(--bg-raised);
+  overflow: hidden;
+}
+
+.agent-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--accent);
+  transition: width 260ms var(--ease);
+}
+
+.agent-progress-pct {
+  font-size: 11px;
+  color: var(--text-muted);
+  min-width: 32px;
+  text-align: right;
+}
+
+.agent-job-logs {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-card);
+  padding: 6px 10px;
+}
+
+.agent-job-logs summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.agent-job-log-list {
+  list-style: none;
+  margin: 8px 0 2px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.agent-job-log-list li.is-error {
+  color: var(--danger);
+}
+
+.agent-job-log-list li.is-warning {
+  color: var(--warning);
+}
+
+.agent-retry-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
